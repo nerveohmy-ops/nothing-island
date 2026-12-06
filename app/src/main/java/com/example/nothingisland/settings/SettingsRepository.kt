@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import com.example.nothingisland.data.IslandRepository
 import com.example.nothingisland.model.CutoutMetrics
 import com.example.nothingisland.model.IslandSettings
-import com.example.nothingisland.model.IslandStyle
 import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.overlay.CutoutGeometry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +15,6 @@ object SettingsRepository {
     private const val PREFS_NAME = "nothing_island_prefs"
 
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_ISLAND_STYLE = "island_style_v21"
     private const val KEY_OFFSET_X = "offset_x"
     private const val KEY_OFFSET_Y = "offset_y"
     private const val KEY_CUTOUT_GAP = "cutout_gap"
@@ -101,9 +99,6 @@ object SettingsRepository {
     }
 
     private fun loadFromPrefs(p: SharedPreferences): IslandSettings {
-        val styleName = p.getString(KEY_ISLAND_STYLE, IslandStyle.PURE_BLACK.name)
-        val style = runCatching { IslandStyle.valueOf(styleName ?: "") }
-            .getOrDefault(IslandStyle.PURE_BLACK)
         val swipeH = runCatching {
             IslandSwipeAction.valueOf(p.getString(KEY_SWIPE_H, IslandSwipeAction.DISMISS_OR_SKIP.name) ?: "")
         }.getOrDefault(IslandSwipeAction.DISMISS_OR_SKIP)
@@ -113,7 +108,6 @@ object SettingsRepository {
 
         return IslandSettings(
             enabled = p.getBoolean(KEY_ENABLED, true),
-            islandStyle = style,
             offsetXdp = p.getFloat(KEY_OFFSET_X, 0f),
             offsetYdp = p.getFloat(KEY_OFFSET_Y, 6f),
             cutoutGapDp = p.getFloat(KEY_CUTOUT_GAP, 42f),
@@ -162,7 +156,6 @@ object SettingsRepository {
     private fun saveToPrefs(p: SharedPreferences, s: IslandSettings) {
         p.edit()
             .putBoolean(KEY_ENABLED, s.enabled)
-            .putString(KEY_ISLAND_STYLE, s.islandStyle.name)
             .putFloat(KEY_OFFSET_X, s.offsetXdp)
             .putFloat(KEY_OFFSET_Y, s.offsetYdp)
             .putFloat(KEY_CUTOUT_GAP, s.cutoutGapDp)

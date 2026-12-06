@@ -2,11 +2,6 @@ package com.example.nothingisland.model
 
 import android.graphics.Bitmap
 
-enum class IslandStyle {
-    PURE_BLACK,
-    FROSTED_GLASS
-}
-
 enum class IslandSwipeAction {
     DISMISS_OR_SKIP,
     EXPAND_COLLAPSE,
@@ -37,7 +32,6 @@ data class CutoutMetrics(
 
 data class IslandSettings(
     val enabled: Boolean = true,
-    val islandStyle: IslandStyle = IslandStyle.PURE_BLACK,
     val offsetXdp: Float = 0f,
     val offsetYdp: Float = 6f,
     val cutoutGapDp: Float = 42f,

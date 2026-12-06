@@ -55,14 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -85,7 +83,6 @@ import androidx.compose.ui.unit.sp
 import com.example.nothingisland.model.IslandContent
 import com.example.nothingisland.model.IslandExpansion
 import com.example.nothingisland.model.IslandSettings
-import com.example.nothingisland.model.IslandStyle
 import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.model.IslandUiState
 import com.example.nothingisland.ui.components.DotMatrixBatteryMeter
@@ -277,7 +274,6 @@ fun DynamicIslandOverlay(
     val lowPowerMode = settings.ecoMode || uiState.isPowerSaveActive
     val isExpanded = uiState.expansion == IslandExpansion.EXPANDED
     val isTouchGuarded = uiState.isTouchGuardActive && !isExpanded
-    val isFrosted = settings.islandStyle == IslandStyle.FROSTED_GLASS || isTouchGuarded
 
     val baseAccentColor = if (settings.useRedAccent) NothingRed else NothingWhite
     val mediaAccentColor = when (val c = uiState.content) {
@@ -414,24 +410,11 @@ fun DynamicIslandOverlay(
             BorderStroke(1.dp, NothingRed.copy(alpha = 0.85f))
         uiState.content is IslandContent.PrivacyEvent && settings.useRedAccent ->
             BorderStroke(1.dp, NothingRed.copy(alpha = 0.85f))
-        isFrosted -> BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isTouchGuarded) 0.36f else 0.44f),
-                    Color.White.copy(alpha = 0.14f),
-                    Color.White.copy(alpha = 0.07f)
-                )
-            )
-        )
         isExpanded -> BorderStroke(1.dp, HairlineBorderActive)
         else -> BorderStroke(1.dp, HairlineBorder)
     }
 
-    val glassAlpha = when {
-        isTouchGuarded -> 0.54f
-        else -> 1f
-    }
+    val capsuleAlpha = if (isTouchGuarded) 0.56f else 1f
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -459,7 +442,7 @@ fun DynamicIslandOverlay(
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
                     translationX = animatedSwipeX
-                    alpha = glassAlpha
+                    alpha = capsuleAlpha
                 }
                 .size(width = animatedWidth, height = animatedHeight)
                 .clip(shape)
@@ -467,29 +450,6 @@ fun DynamicIslandOverlay(
                     drawContent()
 
                     val cornerPx = animatedCorner.toPx().coerceAtMost(size.minDimension / 2f)
-
-                    // Top specular liquid-glass highlight inside clipped capsule
-                    if (isFrosted) {
-                        val sheenStroke = 1.1.dp.toPx()
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = if (isExpanded) 0.24f else 0.20f),
-                                    Color.Transparent
-                                ),
-                                startY = 0f,
-                                endY = size.height * 0.36f
-                            ),
-                            topLeft = Offset(sheenStroke * 0.5f, sheenStroke * 0.5f),
-                            size = Size(
-                                (size.width - sheenStroke).coerceAtLeast(1f),
-                                (size.height - sheenStroke).coerceAtLeast(1f)
-                            ),
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                            style = Stroke(width = sheenStroke)
-                        )
-                    }
-
                     if (showRimProgress) {
                         val strokeW = 1.7.dp.toPx()
                         val inset = strokeW * 0.65f
@@ -610,39 +570,15 @@ fun DynamicIslandOverlay(
                     )
                 },
             shape = shape,
-            color = if (isFrosted) Color.Transparent else PureBlack,
+            color = PureBlack,
             border = borderStroke,
             shadowElevation = 0.dp
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (isFrosted) {
-                            Modifier.background(
-                                brush = Brush.verticalGradient(
-                                    colors = if (isTouchGuarded) {
-                                        listOf(Color(0xA6191D26), Color(0xBD0B0D12))
-                                    } else if (isExpanded) {
-                                        listOf(Color(0xDE161922), Color(0xEB080A0E))
-                                    } else {
-                                        listOf(Color(0xD414171F), Color(0xE207080B))
-                                    }
-                                )
-                            )
-                        } else {
-                            Modifier.background(PureBlack)
-                        }
-                    )
+                    .background(PureBlack)
             ) {
-                // Soft internal RenderEffect blur substrate clipped strictly inside expanded card bounds
-                if (isFrosted && isExpanded && !lowPowerMode) {
-                    FrostedInternalAuraLayer(
-                        accentColor = mediaAccentColor,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
                 AnimatedContent(
                     targetState = transitionSlot,
                     contentAlignment = Alignment.TopCenter,
@@ -691,7 +627,6 @@ fun DynamicIslandOverlay(
                                 batteryPercent = uiState.batteryPercent,
                                 isCharging = uiState.isCharging,
                                 isTouchGuardActive = uiState.isTouchGuardActive,
-                                isFrostedGlass = isFrosted,
                                 cutoutGapDp = (settings.cutoutGapDp * scale).dp,
                                 animated = animatedActive,
                                 lowPower = lowPowerMode,
@@ -820,8 +755,8 @@ fun DynamicIslandOverlay(
                             onFocusSecondaryMedia()
                         },
                     shape = CircleShape,
-                    color = if (isFrosted) Color(0xD412151D) else PureBlack,
-                    border = BorderStroke(1.dp, if (isFrosted) Color.White.copy(alpha = 0.34f) else HairlineBorderActive),
+                    color = PureBlack,
+                    border = BorderStroke(1.dp, HairlineBorderActive),
                     shadowElevation = 0.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -836,32 +771,6 @@ fun DynamicIslandOverlay(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FrostedInternalAuraLayer(
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(
-        modifier = modifier.blur(26.dp)
-    ) {
-        drawCircle(
-            color = accentColor.copy(alpha = 0.16f),
-            radius = size.width * 0.28f,
-            center = Offset(size.width * 0.18f, size.height * 0.22f)
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.08f),
-            radius = size.width * 0.34f,
-            center = Offset(size.width * 0.82f, size.height * 0.15f)
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = 0.08f),
-            radius = size.width * 0.24f,
-            center = Offset(size.width * 0.72f, size.height * 0.88f)
-        )
     }
 }
 
@@ -1380,7 +1289,6 @@ private fun ExpandedCard(
     batteryPercent: Int,
     isCharging: Boolean,
     isTouchGuardActive: Boolean,
-    isFrostedGlass: Boolean,
     cutoutGapDp: Dp,
     animated: Boolean,
     lowPower: Boolean,
@@ -1422,8 +1330,8 @@ private fun ExpandedCard(
         NothingWhite
     }
 
-    val chipSurface = if (isFrostedGlass) Color(0x661C2029) else VoidElevated
-    val chipBorder = if (isFrostedGlass) Color.White.copy(alpha = 0.22f) else HairlineBorderActive
+    val chipSurface = VoidElevated
+    val chipBorder = HairlineBorderActive
 
     Column(
         modifier = Modifier

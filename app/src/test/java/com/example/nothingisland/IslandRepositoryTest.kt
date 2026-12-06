@@ -315,12 +315,7 @@ class IslandRepositoryTest {
     }
 
     @Test
-    fun v21Features_pureBlackDefault_perAppTouchGuard_audioFft_andQuickReply() {
-        assertEquals(
-            com.example.nothingisland.model.IslandStyle.PURE_BLACK,
-            com.example.nothingisland.model.IslandSettings().islandStyle
-        )
-
+    fun v21Features_perAppTouchGuard_audioFft_andQuickReply() {
         IslandRepository.toggleTouchGuardPackage("com.supercell.brawlstars")
         IslandRepository.onForegroundAppChanged("com.supercell.brawlstars", isFullscreen = false)
         assertTrue(IslandRepository.uiState.value.isTouchGuardActive)

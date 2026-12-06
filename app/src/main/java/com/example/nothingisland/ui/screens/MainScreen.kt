@@ -60,7 +60,6 @@ import com.example.nothingisland.glyph.GlyphMatrixRenderer
 import com.example.nothingisland.model.GlyphMatrixStatus
 import com.example.nothingisland.model.IslandContent
 import com.example.nothingisland.model.IslandSettings
-import com.example.nothingisland.model.IslandStyle
 import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.model.IslandUiState
 import com.example.nothingisland.overlay.DynamicIslandOverlay
@@ -189,7 +188,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusChip(label = "4A PRO", color = NothingRed)
-                        StatusChip(label = "V2.1.0", color = NothingWhite)
+                        StatusChip(label = "V2.1.1", color = NothingWhite)
                         Text(
                             text = when {
                                 uiState.isAccessibilityOverlayActive -> "TOP-LAYER"
@@ -242,7 +241,7 @@ fun MainScreen(
             }
         }
 
-        // Dedicated In-App Touch Guard Switch (Lock / Game & Fullscreen Video Glass Mode)
+        // Dedicated In-App Touch Guard Switch (Lock / Game & Fullscreen Video Mode)
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -272,12 +271,12 @@ fun MainScreen(
                             charSpacing = 2.dp
                         )
                         if (uiState.isTouchGuardActive) {
-                            StatusChip(label = "GLASS LOCKED", color = NothingRed)
+                            StatusChip(label = "LOCKED", color = NothingRed)
                         }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Locks capsule from accidental taps & switches it to subtle translucent glass (auto-active in fullscreen games/video).",
+                        text = "Locks capsule from accidental taps & dims to 56% opacity (auto-active in fullscreen games/video).",
                         color = TechnicalGray,
                         fontSize = 11.sp
                     )
@@ -289,7 +288,7 @@ fun MainScreen(
             }
         }
 
-        // Live Preview Stage (Pure Black default; translucent glass in Touch Guard / fullscreen)
+        // Live Preview Stage (Pure Black)
         NothingCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -958,18 +957,8 @@ fun MainScreen(
             NothingDotDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             ModuleToggleRow(
-                title = "Always Frosted Glass (Optional)",
-                subtitle = "Default is Pure Black; translucent glass automatically activates in fullscreen games & video",
-                checked = settings.islandStyle == IslandStyle.FROSTED_GLASS,
-                onCheckedChange = { c ->
-                    SettingsRepository.update {
-                        it.copy(islandStyle = if (c) IslandStyle.FROSTED_GLASS else IslandStyle.PURE_BLACK)
-                    }
-                }
-            )
-            ModuleToggleRow(
                 title = "Smart Touch Guard (Fullscreen Auto)",
-                subtitle = "Auto-lock & turn capsule into subtle glass inside fullscreen games, videos & selected Guard apps",
+                subtitle = "Auto-lock & dim capsule opacity inside fullscreen games, videos & selected Guard apps",
                 checked = settings.smartTouchGuard,
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(smartTouchGuard = c) } }
             )
@@ -1095,7 +1084,7 @@ fun MainScreen(
             )
             ModuleToggleRow(
                 title = "Hide in landscape",
-                subtitle = "Conceal centered island in landscape (turn off to keep Smart Touch Guard glass pill)",
+                subtitle = "Conceal centered island in landscape (turn off to keep Smart Touch Guard lock pill)",
                 checked = settings.hideInLandscape,
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(hideInLandscape = c) } }
             )
