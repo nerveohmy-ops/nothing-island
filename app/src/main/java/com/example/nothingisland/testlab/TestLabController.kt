@@ -35,6 +35,7 @@ object TestLabController {
                     NotificationActionItem("READ", 0),
                     NotificationActionItem("MUTE", 1)
                 ),
+                hasQuickReply = true,
                 isSandbox = true
             )
         )
@@ -100,7 +101,8 @@ object TestLabController {
             isFastCharging = true,
             watts = 44.6f,
             currentMa = 9820,
-            temperatureC = 34.4f
+            temperatureC = 34.4f,
+            chargeEtaMinutes = 24
         )
     }
 

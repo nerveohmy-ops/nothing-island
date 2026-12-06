@@ -110,7 +110,8 @@ object SystemEventsMonitor {
                             isFastCharging = isFast,
                             watts = telemetry.watts,
                             currentMa = telemetry.currentMa,
-                            temperatureC = telemetry.temperatureC
+                            temperatureC = telemetry.temperatureC,
+                            chargeEtaMinutes = telemetry.chargeEtaMinutes
                         )
                     } else if (isCharging) {
                         IslandRepository.refreshChargingTelemetry(
@@ -118,7 +119,8 @@ object SystemEventsMonitor {
                             isCharging = true,
                             watts = telemetry.watts,
                             currentMa = telemetry.currentMa,
-                            temperatureC = telemetry.temperatureC
+                            temperatureC = telemetry.temperatureC,
+                            chargeEtaMinutes = telemetry.chargeEtaMinutes
                         )
                     }
                     lastWasCharging = isCharging
@@ -138,7 +140,8 @@ object SystemEventsMonitor {
                         isFastCharging = true,
                         watts = telemetry.watts,
                         currentMa = telemetry.currentMa,
-                        temperatureC = telemetry.temperatureC
+                        temperatureC = telemetry.temperatureC,
+                        chargeEtaMinutes = telemetry.chargeEtaMinutes
                     )
                     lastWasCharging = true
                 }
@@ -311,6 +314,7 @@ object SystemEventsMonitor {
 
             // Register persistent TorchCallback immediately so Quick Settings flashlight never triggers camera tally
             IslandRepository.initTorchMonitor(app)
+            AudioVisualizerMonitor.acquire(app)
             IslandRepository.onTorchCameraActivatedListener = { camId ->
                 cameraDebouncer?.onTorchActivated(camId)
             }
@@ -367,6 +371,7 @@ object SystemEventsMonitor {
                 cameraAvailabilityCallback?.let { cb -> runCatching { cm?.unregisterAvailabilityCallback(cb) } }
                 IslandRepository.releaseTorchMonitor(ctx)
             }
+            AudioVisualizerMonitor.release()
             IslandRepository.onTorchCameraActivatedListener = null
             audioRecordingCallback = null
             cameraAvailabilityCallback = null
@@ -445,7 +450,8 @@ object SystemEventsMonitor {
     private data class BatteryTelemetry(
         val watts: Float?,
         val currentMa: Int?,
-        val temperatureC: Float?
+        val temperatureC: Float?,
+        val chargeEtaMinutes: Int?
     )
 
     private fun readBatteryTelemetry(
@@ -486,7 +492,20 @@ object SystemEventsMonitor {
         } else {
             null
         }
-        return BatteryTelemetry(watts = watts, currentMa = currentMa, temperatureC = tempC)
+        val etaMinutes = if (isCharging && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { bm?.computeChargeTimeRemaining() }
+                .getOrNull()
+                ?.takeIf { it > 0L }
+                ?.let { (it / 60_000L).toInt().coerceAtLeast(1) }
+        } else {
+            null
+        }
+        return BatteryTelemetry(
+            watts = watts,
+            currentMa = currentMa,
+            temperatureC = tempC,
+            chargeEtaMinutes = etaMinutes
+        )
     }
 
     private fun emitBluetoothDeduped(

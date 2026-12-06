@@ -313,4 +313,55 @@ class IslandRepositoryTest {
         val note = IslandRepository.uiState.value.content as IslandContent.PinnedNote
         assertEquals("Gate B12", note.note)
     }
+
+    @Test
+    fun v21Features_pureBlackDefault_perAppTouchGuard_audioFft_andQuickReply() {
+        assertEquals(
+            com.example.nothingisland.model.IslandStyle.PURE_BLACK,
+            com.example.nothingisland.model.IslandSettings().islandStyle
+        )
+
+        IslandRepository.toggleTouchGuardPackage("com.supercell.brawlstars")
+        IslandRepository.onForegroundAppChanged("com.supercell.brawlstars", isFullscreen = false)
+        assertTrue(IslandRepository.uiState.value.isTouchGuardActive)
+
+        IslandRepository.onForegroundAppChanged("com.nothing.launcher", isFullscreen = false)
+        assertFalse(IslandRepository.uiState.value.isTouchGuardActive)
+
+        IslandRepository.updateAudioSpectrum(listOf(0.8f, 0.5f, 0.3f), bassLevel = 0.72f, isLiveFft = true)
+        assertTrue(IslandRepository.uiState.value.isLiveAudioFft)
+        assertEquals(0.72f, IslandRepository.uiState.value.bassLevel)
+        assertEquals(3, IslandRepository.uiState.value.spectrumBands.size)
+
+        var sentKey: String? = null
+        var sentText: String? = null
+        val prevDelegate = IslandRepository.notificationDelegate
+        try {
+            IslandRepository.notificationDelegate = object : com.example.nothingisland.data.NotificationActionDelegate {
+                override fun openNotification(key: String, packageName: String) = Unit
+                override fun dismissNotification(key: String) = Unit
+                override fun triggerNotificationAction(key: String, actionIndex: Int) = Unit
+                override fun sendQuickReply(key: String, replyText: String) {
+                    sentKey = key
+                    sentText = replyText
+                }
+            }
+            IslandRepository.postNotification(
+                IslandContent.NotificationAlert(
+                    key = "tg-1",
+                    appName = "TG",
+                    title = "Alice",
+                    text = "Where are you?",
+                    packageName = "org.telegram.messenger",
+                    hasQuickReply = true,
+                    isSandbox = false
+                )
+            )
+            IslandRepository.sendNotificationQuickReply("В ПУТИ")
+            assertEquals("tg-1", sentKey)
+            assertEquals("В ПУТИ", sentText)
+        } finally {
+            IslandRepository.notificationDelegate = prevDelegate
+        }
+    }
 }

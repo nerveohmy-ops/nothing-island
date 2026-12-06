@@ -162,6 +162,7 @@ fun DotMatrixEqualizer(
     animated: Boolean = true,
     useRedAccent: Boolean = true,
     lowPower: Boolean = false,
+    spectrumBands: List<Float> = emptyList(),
     columns: Int = 8,
     rows: Int = 6,
     dotSize: Dp = 1.6.dp,
@@ -174,8 +175,9 @@ fun DotMatrixEqualizer(
         animationSpec = tween(durationMillis = 320),
         label = "eqEnvelope"
     )
+    val useLiveFft = isPlaying && spectrumBands.isNotEmpty()
     var phase by remember { mutableFloatStateOf(0f) }
-    val running = animated && (isPlaying || envelope > 0.01f)
+    val running = animated && !useLiveFft && (isPlaying || envelope > 0.01f)
 
     LaunchedEffect(running, lowPower) {
         if (!running) return@LaunchedEffect
@@ -212,14 +214,19 @@ fun DotMatrixEqualizer(
             val normDist = abs(c - midCol) / maxOf(1f, midCol)
             val centerBias = 0.62f + 0.38f * exp((-normDist * normDist * 1.4f).toDouble()).toFloat()
 
-            val h1 = sin(currentPhase * 1.15f + c * 0.92f)
-            val h2 = cos(currentPhase * 1.85f - c * 1.41f)
-            val h3 = sin(currentPhase * 2.95f + c * 0.53f)
-            val normalizedEnergy = ((0.50f * h1 + 0.32f * h2 + 0.18f * h3) * 0.5f + 0.5f)
-                .coerceIn(0f, 1f)
+            val normalizedEnergy = if (useLiveFft) {
+                val bandIdx = ((c * spectrumBands.size) / columns).coerceIn(0, spectrumBands.lastIndex)
+                spectrumBands[bandIdx].coerceIn(0f, 1f)
+            } else {
+                val h1 = sin(currentPhase * 1.15f + c * 0.92f)
+                val h2 = cos(currentPhase * 1.85f - c * 1.41f)
+                val h3 = sin(currentPhase * 2.95f + c * 0.53f)
+                ((0.50f * h1 + 0.32f * h2 + 0.18f * h3) * 0.5f + 0.5f).coerceIn(0f, 1f)
+            }
 
+            val bias = if (useLiveFft) 1f else centerBias
             // When paused (envelope -> 0), smoothly settle to bottom row baseline
-            val continuousHeight = 0.85f + currentEnv * (0.35f + normalizedEnergy * (rows - 1.15f) * centerBias)
+            val continuousHeight = 0.85f + currentEnv * (0.35f + normalizedEnergy * (rows - 1.15f) * bias)
             val peakRow = continuousHeight.toInt().coerceIn(0, rows - 1)
 
             for (r in 0 until rows) {

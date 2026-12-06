@@ -172,6 +172,7 @@ class OverlayHostController(
                             onLongPressQuickHub = { IslandRepository.openQuickGlanceOverActive(context) },
                             onCycleNotification = IslandRepository::cycleNotification,
                             onTriggerNotificationAction = IslandRepository::triggerNotificationAction,
+                            onSendQuickReply = IslandRepository::sendNotificationQuickReply,
                             onCopyOtp = { key, code -> IslandRepository.copyOtpCode(context, key, code) },
                             onChangeMediaVolume = { pct -> IslandRepository.setMediaVolumeFromQuickHub(context, pct) },
                             onChangeBrightness = { pct -> IslandRepository.setBrightnessFromQuickHub(context, pct) },

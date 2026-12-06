@@ -1,6 +1,7 @@
 package com.example.nothingisland.glyph
 
 import com.example.nothingisland.model.IslandContent
+import com.example.nothingisland.model.IslandSettings
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -19,7 +20,9 @@ object GlyphMatrixRenderer {
     fun renderFrame(
         content: IslandContent,
         matrixLength: Int = 13,
-        phase: Float = 0f
+        phase: Float = 0f,
+        brightnessPercent: Int = 100,
+        spectrumBands: List<Float> = emptyList()
     ): IntArray? {
         val size = matrixLength.coerceAtLeast(13)
         val grid13 = when (content) {
@@ -28,33 +31,170 @@ object GlyphMatrixRenderer {
             is IslandContent.PrivacyEvent -> renderPrivacyRec(phase)
             is IslandContent.TimerEvent -> renderTimer(content, phase)
             is IslandContent.DownloadProgress -> renderDownload(content, phase)
+            is IslandContent.NotificationAlert -> renderNotificationIcon(content, phase)
             is IslandContent.ChargingEvent -> renderCharging(content, phase)
-            is IslandContent.MediaPlayback -> if (content.isPlaying) renderEqualizer(phase) else null
+            is IslandContent.MediaPlayback -> if (content.isPlaying) {
+                renderEqualizer(phase, spectrumBands)
+            } else {
+                null
+            }
             else -> null
         } ?: return null
 
+        val brightnessScale = (brightnessPercent.coerceIn(20, 100) / 100f)
+        if (brightnessScale < 0.99f) {
+            for (i in grid13.indices) {
+                if (grid13[i] > 0) {
+                    grid13[i] = (grid13[i] * brightnessScale).roundToInt().coerceIn(8, 255)
+                }
+            }
+        }
         return if (size == 13) grid13 else scaleMatrix(grid13, 13, size)
     }
 
-    private fun renderEqualizer(phase: Float): IntArray {
+    fun renderTestPulseFrame(matrixLength: Int = 13, phase: Float, brightnessPercent: Int = 100): IntArray {
         val out = IntArray(13 * 13)
-        // 7 centered bars inside the circular 13x13 aperture (columns 3..9, or 2..10 -> 9 cols!)
+        val radius = 1.5f + ((phase * 2.2f) % 5.5f)
+        for (r in 0 until 13) {
+            for (c in 0 until 13) {
+                if (!isInCircle13(c, r)) continue
+                val d = hypot((c - 6).toFloat(), (r - 6).toFloat())
+                val ringDist = abs(d - radius)
+                if (ringDist < 1.15f || d < 1.2f) {
+                    out[r * 13 + c] = 255
+                } else {
+                    out[r * 13 + c] = 35
+                }
+            }
+        }
+        val scale = brightnessPercent.coerceIn(20, 100) / 100f
+        if (scale < 0.99f) {
+            for (i in out.indices) {
+                if (out[i] > 0) out[i] = (out[i] * scale).roundToInt().coerceIn(8, 255)
+            }
+        }
+        val target = matrixLength.coerceAtLeast(13)
+        return if (target == 13) out else scaleMatrix(out, 13, target)
+    }
+
+    private fun renderEqualizer(phase: Float, spectrumBands: List<Float>): IntArray {
+        val out = IntArray(13 * 13)
+        val hasLiveBands = spectrumBands.size >= 9
         for (c in 2..10) {
             val distFromCenter = abs(c - 6)
             val maxHalfH = when (distFromCenter) {
-                0, 1 -> 5.0f
-                2 -> 4.2f
+                0, 1 -> 5.2f
+                2 -> 4.3f
                 3 -> 3.4f
                 else -> 2.3f
             }
-            val wave = 0.5f + 0.5f * sin(phase * 1.6f + c * 0.95f) * cos(phase * 0.7f - c * 0.45f)
-            val level = (1.0f + wave * maxHalfH).coerceIn(1f, maxHalfH)
+            val energy = if (hasLiveBands) {
+                spectrumBands[c - 2].coerceIn(0f, 1f)
+            } else {
+                0.5f + 0.5f * sin(phase * 1.6f + c * 0.95f) * cos(phase * 0.7f - c * 0.45f)
+            }
+            val level = (0.85f + energy * maxHalfH).coerceIn(0.85f, maxHalfH)
             for (r in 0 until 13) {
                 if (!isInCircle13(c, r)) continue
                 val dy = abs(r - 6)
                 if (dy <= level) {
                     val isPeak = dy >= level - 0.85f
                     out[r * 13 + c] = if (isPeak) 255 else 155
+                }
+            }
+        }
+        return out
+    }
+
+    private fun renderNotificationIcon(alert: IslandContent.NotificationAlert, phase: Float): IntArray {
+        val pkg = alert.packageName.lowercase()
+        val app = alert.appName.lowercase()
+        val pulse = (190 + 65 * (0.5f + 0.5f * sin(phase * 2.4f))).roundToInt().coerceIn(120, 255)
+
+        val pattern: Array<String> = when {
+            alert.otpCode != null -> arrayOf(
+                ".............",
+                "....11111....",
+                "...1.....1...",
+                "...1..1..1...",
+                "...1.111.1...",
+                "...1..1..1...",
+                "....1...1....",
+                ".....1.1.....",
+                "......1......",
+                ".............",
+                ".............",
+                ".............",
+                "............."
+            )
+            pkg.contains("telegram") || app.contains("telegram") -> arrayOf(
+                ".............",
+                ".........11..",
+                ".......1111..",
+                ".....111.11..",
+                "...111..1.1..",
+                "..111..1..1..",
+                "....111...1..",
+                ".....1.1.1...",
+                ".....11..1...",
+                "........1....",
+                ".............",
+                ".............",
+                "............."
+            )
+            pkg.contains("whatsapp") || pkg.contains("messaging") || pkg.contains("mms") -> arrayOf(
+                ".............",
+                "....11111....",
+                "...1.....1...",
+                "..1..1.1..1..",
+                "..1.......1..",
+                "..1.......1..",
+                "...1.....1...",
+                "....11.11....",
+                "...11........",
+                "..1..........",
+                ".............",
+                ".............",
+                "............."
+            )
+            pkg.contains("mail") || pkg.contains("gm") || app.contains("mail") -> arrayOf(
+                ".............",
+                ".............",
+                "..111111111..",
+                "..11.....11..",
+                "..1.1...1.1..",
+                "..1..1.1..1..",
+                "..1...1...1..",
+                "..1.......1..",
+                "..111111111..",
+                ".............",
+                ".............",
+                ".............",
+                "............."
+            )
+            else -> arrayOf(
+                ".............",
+                "......1......",
+                "....11111....",
+                "...1.....1...",
+                "...1.....1...",
+                "...1.....1...",
+                "...1.....1...",
+                "..111111111..",
+                ".....111.....",
+                "......1......",
+                ".............",
+                ".............",
+                "............."
+            )
+        }
+
+        val out = IntArray(13 * 13)
+        for (r in 0 until 13) {
+            val rowStr = pattern[r]
+            for (c in 0 until 13) {
+                if (isInCircle13(c, r) && rowStr[c] == '1') {
+                    out[r * 13 + c] = pulse
                 }
             }
         }
@@ -70,7 +210,6 @@ object GlyphMatrixRenderer {
         }
         drawPerimeterArc(out, progress, brightness = if (timer.isRunning) 235 else 110)
 
-        // Center pause bars or pulsing running dot
         val pulse = if (timer.isRunning) (150 + (105 * (0.5f + 0.5f * sin(phase * 2.2f))).roundToInt()) else 120
         if (timer.isRunning) {
             out[6 * 13 + 6] = pulse
@@ -91,7 +230,6 @@ object GlyphMatrixRenderer {
         val out = IntArray(13 * 13)
         if (dl.isCompleted) {
             drawPerimeterArc(out, 1f, brightness = 240)
-            // Checkmark inside 13x13
             val checkCoords = listOf(
                 4 to 6, 5 to 7, 6 to 8, 7 to 7, 8 to 6, 9 to 5
             )
@@ -109,7 +247,6 @@ object GlyphMatrixRenderer {
         val sweepOffset = if (dl.isIndeterminate) (phase * 0.35f) % 1f else 0f
         drawPerimeterArc(out, progress, startOffset = sweepOffset, brightness = 225)
 
-        // Down arrow in center
         val arrowBounce = if ((phase * 2f).toInt() % 2 == 0) 0 else 1
         val arrowCoords = listOf(
             6 to (4 + arrowBounce),
@@ -127,9 +264,7 @@ object GlyphMatrixRenderer {
 
     private fun renderCharging(charging: IslandContent.ChargingEvent, phase: Float): IntArray {
         val out = IntArray(13 * 13)
-        // Battery cap at row 1, cols 5..7
         for (c in 5..7) out[1 * 13 + c] = 180
-        // Battery outline cols 4 & 8, rows 2..10; bottom row 10 cols 4..8
         for (r in 2..10) {
             out[r * 13 + 4] = 150
             out[r * 13 + 8] = 150
@@ -139,7 +274,6 @@ object GlyphMatrixRenderer {
             out[10 * 13 + c] = 150
         }
 
-        // Fill rows 9 down to 3 (7 inner levels)
         val totalRows = 7
         val litRows = ((charging.percent.coerceIn(0, 100) / 100f) * totalRows).roundToInt().coerceIn(0, totalRows)
         val pulse = if (charging.isCharging) {
@@ -214,7 +348,6 @@ object GlyphMatrixRenderer {
             for (c in 0 until 13) {
                 val d = hypot((c - 6).toFloat(), (r - 6).toFloat())
                 if (d in 4.8f..6.35f) {
-                    // Angle starting from 12 o'clock clockwise in [0, 1)
                     var angle = atan2((c - 6).toDouble(), -(r - 6).toDouble()) / (2.0 * PI)
                     if (angle < 0.0) angle += 1.0
                     val shifted = ((angle - startOffset) % 1.0 + 1.0) % 1.0
@@ -241,5 +374,17 @@ object GlyphMatrixRenderer {
             }
         }
         return out
+    }
+
+    fun isInNightQuietHours(settings: IslandSettings, hourOfDay: Int): Boolean {
+        if (!settings.glyphNightModeEnabled) return false
+        val start = settings.glyphNightStartHour.coerceIn(0, 23)
+        val end = settings.glyphNightEndHour.coerceIn(0, 23)
+        if (start == end) return false
+        return if (start < end) {
+            hourOfDay in start until end
+        } else {
+            hourOfDay >= start || hourOfDay < end
+        }
     }
 }

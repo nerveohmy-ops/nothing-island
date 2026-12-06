@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.nothingisland.data.IslandRepository
+import com.example.nothingisland.data.sources.AudioVisualizerMonitor
 import com.example.nothingisland.overlay.CutoutGeometry
 import com.example.nothingisland.settings.SettingsRepository
 import com.example.nothingisland.ui.screens.MainScreen
@@ -78,6 +79,13 @@ class MainActivity : ComponentActivity() {
                     permissions = readPermissions()
                 }
 
+                val recordAudioLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) {
+                    permissions = readPermissions()
+                    AudioVisualizerMonitor.onPermissionChanged()
+                }
+
                 DisposableEffect(this@MainActivity) {
                     val observer = LifecycleEventObserver { _, event ->
                         if (event == Lifecycle.Event.ON_RESUME) {
@@ -123,7 +131,10 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onRequestBatteryUnrestricted = { PermissionHelper.openBatteryOptimizationSettings(this) },
-                    onRequestWriteSettings = { PermissionHelper.openWriteSettings(this) }
+                    onRequestWriteSettings = { PermissionHelper.openWriteSettings(this) },
+                    onRequestRecordAudio = {
+                        recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                 )
             }
         }
@@ -143,6 +154,7 @@ class MainActivity : ComponentActivity() {
         postNotificationsGranted = PermissionHelper.hasPostNotificationsPermission(this),
         bluetoothConnectGranted = PermissionHelper.hasBluetoothConnectPermission(this),
         batteryUnrestricted = PermissionHelper.isIgnoringBatteryOptimizations(this),
-        writeSettingsGranted = PermissionHelper.hasWriteSettingsPermission(this)
+        writeSettingsGranted = PermissionHelper.hasWriteSettingsPermission(this),
+        recordAudioGranted = PermissionHelper.hasRecordAudioPermission(this)
     )
 }

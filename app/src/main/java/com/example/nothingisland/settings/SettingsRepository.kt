@@ -6,6 +6,7 @@ import com.example.nothingisland.data.IslandRepository
 import com.example.nothingisland.model.CutoutMetrics
 import com.example.nothingisland.model.IslandSettings
 import com.example.nothingisland.model.IslandStyle
+import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.overlay.CutoutGeometry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,7 @@ object SettingsRepository {
     private const val PREFS_NAME = "nothing_island_prefs"
 
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_ISLAND_STYLE = "island_style"
+    private const val KEY_ISLAND_STYLE = "island_style_v21"
     private const val KEY_OFFSET_X = "offset_x"
     private const val KEY_OFFSET_Y = "offset_y"
     private const val KEY_CUTOUT_GAP = "cutout_gap"
@@ -38,6 +39,12 @@ object SettingsRepository {
     private const val KEY_DOWNLOADS = "enable_downloads"
     private const val KEY_OTP = "enable_otp_detection"
     private const val KEY_GLYPH_MATRIX = "enable_glyph_matrix"
+    private const val KEY_AUDIO_VIZ = "enable_audio_visualizer"
+    private const val KEY_NET_SPEED = "enable_network_speed"
+    private const val KEY_GLYPH_BRIGHTNESS = "glyph_brightness"
+    private const val KEY_GLYPH_NIGHT = "glyph_night_mode"
+    private const val KEY_GLYPH_NIGHT_START = "glyph_night_start"
+    private const val KEY_GLYPH_NIGHT_END = "glyph_night_end"
     private const val KEY_SMART_HANDOFF = "smart_handoff"
     private const val KEY_SMART_TOUCH_GUARD = "smart_touch_guard"
     private const val KEY_ALBUM_TINT = "dynamic_album_tint"
@@ -47,6 +54,10 @@ object SettingsRepository {
     private const val KEY_HIDE_LANDSCAPE = "hide_in_landscape"
     private const val KEY_ECO_MODE = "eco_mode"
     private const val KEY_COLLAPSE = "auto_collapse_sec"
+    private const val KEY_SWIPE_H = "swipe_horizontal_action"
+    private const val KEY_SWIPE_UP = "swipe_up_action"
+    private const val KEY_BLOCKED_NOTIF_PKGS = "blocked_notif_pkgs"
+    private const val KEY_TOUCH_GUARD_PKGS = "touch_guard_pkgs"
     private const val KEY_PINNED_NOTE = "pinned_note"
 
     private val _settings = MutableStateFlow(IslandSettings())
@@ -90,9 +101,16 @@ object SettingsRepository {
     }
 
     private fun loadFromPrefs(p: SharedPreferences): IslandSettings {
-        val styleName = p.getString(KEY_ISLAND_STYLE, IslandStyle.FROSTED_GLASS.name)
+        val styleName = p.getString(KEY_ISLAND_STYLE, IslandStyle.PURE_BLACK.name)
         val style = runCatching { IslandStyle.valueOf(styleName ?: "") }
-            .getOrDefault(IslandStyle.FROSTED_GLASS)
+            .getOrDefault(IslandStyle.PURE_BLACK)
+        val swipeH = runCatching {
+            IslandSwipeAction.valueOf(p.getString(KEY_SWIPE_H, IslandSwipeAction.DISMISS_OR_SKIP.name) ?: "")
+        }.getOrDefault(IslandSwipeAction.DISMISS_OR_SKIP)
+        val swipeU = runCatching {
+            IslandSwipeAction.valueOf(p.getString(KEY_SWIPE_UP, IslandSwipeAction.DISMISS_OR_SKIP.name) ?: "")
+        }.getOrDefault(IslandSwipeAction.DISMISS_OR_SKIP)
+
         return IslandSettings(
             enabled = p.getBoolean(KEY_ENABLED, true),
             islandStyle = style,
@@ -118,6 +136,12 @@ object SettingsRepository {
             enableDownloads = p.getBoolean(KEY_DOWNLOADS, true),
             enableOtpDetection = p.getBoolean(KEY_OTP, true),
             enableGlyphMatrix = p.getBoolean(KEY_GLYPH_MATRIX, true),
+            enableAudioVisualizer = p.getBoolean(KEY_AUDIO_VIZ, true),
+            enableNetworkSpeed = p.getBoolean(KEY_NET_SPEED, true),
+            glyphMatrixBrightness = p.getInt(KEY_GLYPH_BRIGHTNESS, 100).coerceIn(20, 100),
+            glyphNightModeEnabled = p.getBoolean(KEY_GLYPH_NIGHT, false),
+            glyphNightStartHour = p.getInt(KEY_GLYPH_NIGHT_START, 23).coerceIn(0, 23),
+            glyphNightEndHour = p.getInt(KEY_GLYPH_NIGHT_END, 7).coerceIn(0, 23),
             smartHandoff = p.getBoolean(KEY_SMART_HANDOFF, true),
             smartTouchGuard = p.getBoolean(KEY_SMART_TOUCH_GUARD, true),
             dynamicAlbumTint = p.getBoolean(KEY_ALBUM_TINT, true),
@@ -127,6 +151,10 @@ object SettingsRepository {
             hideInLandscape = p.getBoolean(KEY_HIDE_LANDSCAPE, true),
             ecoMode = p.getBoolean(KEY_ECO_MODE, false),
             autoCollapseSeconds = p.getInt(KEY_COLLAPSE, 5),
+            swipeHorizontalAction = swipeH,
+            swipeUpAction = swipeU,
+            blockedNotificationPackages = p.getStringSet(KEY_BLOCKED_NOTIF_PKGS, emptySet())?.toSet() ?: emptySet(),
+            touchGuardPackages = p.getStringSet(KEY_TOUCH_GUARD_PKGS, emptySet())?.toSet() ?: emptySet(),
             pinnedNote = p.getString(KEY_PINNED_NOTE, null)?.takeIf { it.isNotBlank() }
         )
     }
@@ -157,6 +185,12 @@ object SettingsRepository {
             .putBoolean(KEY_DOWNLOADS, s.enableDownloads)
             .putBoolean(KEY_OTP, s.enableOtpDetection)
             .putBoolean(KEY_GLYPH_MATRIX, s.enableGlyphMatrix)
+            .putBoolean(KEY_AUDIO_VIZ, s.enableAudioVisualizer)
+            .putBoolean(KEY_NET_SPEED, s.enableNetworkSpeed)
+            .putInt(KEY_GLYPH_BRIGHTNESS, s.glyphMatrixBrightness)
+            .putBoolean(KEY_GLYPH_NIGHT, s.glyphNightModeEnabled)
+            .putInt(KEY_GLYPH_NIGHT_START, s.glyphNightStartHour)
+            .putInt(KEY_GLYPH_NIGHT_END, s.glyphNightEndHour)
             .putBoolean(KEY_SMART_HANDOFF, s.smartHandoff)
             .putBoolean(KEY_SMART_TOUCH_GUARD, s.smartTouchGuard)
             .putBoolean(KEY_ALBUM_TINT, s.dynamicAlbumTint)
@@ -166,6 +200,10 @@ object SettingsRepository {
             .putBoolean(KEY_HIDE_LANDSCAPE, s.hideInLandscape)
             .putBoolean(KEY_ECO_MODE, s.ecoMode)
             .putInt(KEY_COLLAPSE, s.autoCollapseSeconds)
+            .putString(KEY_SWIPE_H, s.swipeHorizontalAction.name)
+            .putString(KEY_SWIPE_UP, s.swipeUpAction.name)
+            .putStringSet(KEY_BLOCKED_NOTIF_PKGS, s.blockedNotificationPackages)
+            .putStringSet(KEY_TOUCH_GUARD_PKGS, s.touchGuardPackages)
             .putString(KEY_PINNED_NOTE, s.pinnedNote)
             .apply()
     }

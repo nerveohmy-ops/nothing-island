@@ -1,5 +1,8 @@
 package com.example.nothingisland.ui.screens
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,14 +51,17 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nothingisland.data.IslandRepository
+import com.example.nothingisland.glyph.GlyphMatrixController
 import com.example.nothingisland.glyph.GlyphMatrixRenderer
 import com.example.nothingisland.model.GlyphMatrixStatus
 import com.example.nothingisland.model.IslandContent
 import com.example.nothingisland.model.IslandSettings
 import com.example.nothingisland.model.IslandStyle
+import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.model.IslandUiState
 import com.example.nothingisland.overlay.DynamicIslandOverlay
 import com.example.nothingisland.settings.SettingsRepository
@@ -76,8 +82,9 @@ import com.example.nothingisland.ui.theme.TechnicalGray
 import com.example.nothingisland.ui.theme.TechnicalGrayLight
 import com.example.nothingisland.ui.theme.VoidElevated
 import com.example.nothingisland.ui.theme.VoidHighlight
-import com.example.nothingisland.util.PermissionHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -88,7 +95,13 @@ data class PermissionStatusState(
     val postNotificationsGranted: Boolean,
     val bluetoothConnectGranted: Boolean,
     val batteryUnrestricted: Boolean,
-    val writeSettingsGranted: Boolean = false
+    val writeSettingsGranted: Boolean = false,
+    val recordAudioGranted: Boolean = false
+)
+
+private data class InstalledAppEntry(
+    val packageName: String,
+    val label: String
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -106,18 +119,30 @@ fun MainScreen(
     onRequestPostNotifications: () -> Unit,
     onRequestBluetooth: () -> Unit,
     onRequestBatteryUnrestricted: () -> Unit,
-    onRequestWriteSettings: () -> Unit = {}
+    onRequestWriteSettings: () -> Unit = {},
+    onRequestRecordAudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val noteFocusRequester = remember { FocusRequester() }
     var noteDraft by remember(settings.pinnedNote) { mutableStateOf(settings.pinnedNote.orEmpty()) }
+    var showAppRules by remember { mutableStateOf(false) }
+    var appSearchQuery by remember { mutableStateOf("") }
+    var installedApps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
 
     LaunchedEffect(focusNoteSignal) {
         if (focusNoteSignal > 0) {
             runCatching {
-                scrollState.animateScrollTo(380)
+                scrollState.animateScrollTo(460)
                 noteFocusRequester.requestFocus()
+            }
+        }
+    }
+
+    LaunchedEffect(showAppRules) {
+        if (showAppRules && installedApps.isEmpty()) {
+            installedApps = withContext(Dispatchers.IO) {
+                loadLaunchableApps(context.packageManager, context.packageName)
             }
         }
     }
@@ -131,7 +156,7 @@ fun MainScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Premium Nothing OS Header + Telemetry Badges
+        // Header + Telemetry Badges
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -139,7 +164,7 @@ fun MainScreen(
             border = BorderStroke(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.24f), HairlineBorder)
+                    listOf(Color.White.copy(alpha = 0.20f), HairlineBorder)
                 )
             )
         ) {
@@ -151,25 +176,20 @@ fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DotMatrixText(
-                            text = "NOTHING ISLAND",
-                            color = NothingWhite,
-                            dotSize = 2.3.dp,
-                            dotSpacing = 1.15.dp,
-                            charSpacing = 3.2.dp
-                        )
-                    }
+                    DotMatrixText(
+                        text = "NOTHING ISLAND",
+                        color = NothingWhite,
+                        dotSize = 2.3.dp,
+                        dotSpacing = 1.15.dp,
+                        charSpacing = 3.2.dp
+                    )
                     Spacer(modifier = Modifier.height(7.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusChip(label = "4A PRO", color = NothingRed)
-                        StatusChip(label = "V2.0.0", color = NothingWhite)
+                        StatusChip(label = "V2.1.0", color = NothingWhite)
                         Text(
                             text = when {
                                 uiState.isAccessibilityOverlayActive -> "TOP-LAYER"
@@ -194,13 +214,15 @@ fun MainScreen(
                                 else if (permissions.notificationListenerGranted) "LISTENER BINDING"
                                 else "LISTENER OFF"
                             )
-                            append(" • GLYPH 13x13: ")
+                            append(" • FFT: ")
+                            append(if (uiState.isLiveAudioFft) "LIVE" else if (permissions.recordAudioGranted) "READY" else "HARMONIC")
+                            append(" • GLYPH: ")
                             append(
                                 when (uiState.glyphStatus) {
-                                    GlyphMatrixStatus.CONNECTED -> "READY"
+                                    GlyphMatrixStatus.CONNECTED -> "OK"
                                     GlyphMatrixStatus.CONNECTING -> "INIT"
                                     GlyphMatrixStatus.DISABLED -> "OFF"
-                                    GlyphMatrixStatus.UNAVAILABLE -> "FALLBACK"
+                                    GlyphMatrixStatus.UNAVAILABLE -> "N/A"
                                 }
                             )
                         },
@@ -220,28 +242,67 @@ fun MainScreen(
             }
         }
 
-        // Live Preview Stage + Style Switcher
+        // Dedicated In-App Touch Guard Switch (Lock / Game & Fullscreen Video Glass Mode)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = if (uiState.isTouchGuardActive) Color(0xFF191215) else VoidElevated,
+            border = BorderStroke(
+                1.dp,
+                if (uiState.isTouchGuardActive) NothingRed.copy(alpha = 0.7f) else HairlineBorderActive
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DotMatrixText(
+                            text = "TOUCH GUARD LOCK",
+                            color = if (uiState.isTouchGuardActive) NothingRed else NothingWhite,
+                            dotSize = 1.45.dp,
+                            dotSpacing = 0.7.dp,
+                            charSpacing = 2.dp
+                        )
+                        if (uiState.isTouchGuardActive) {
+                            StatusChip(label = "GLASS LOCKED", color = NothingRed)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Locks capsule from accidental taps & switches it to subtle translucent glass (auto-active in fullscreen games/video).",
+                        color = TechnicalGray,
+                        fontSize = 11.sp
+                    )
+                }
+                NothingSwitch(
+                    checked = uiState.manualTouchGuard,
+                    onCheckedChange = { checked -> IslandRepository.setManualTouchGuard(checked) }
+                )
+            }
+        }
+
+        // Live Preview Stage (Pure Black default; translucent glass in Touch Guard / fullscreen)
         NothingCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DotMatrixText(
-                        text = "LIVE STAGE",
-                        color = TechnicalGrayLight,
-                        dotSize = 1.7.dp,
-                        dotSpacing = 0.9.dp,
-                        charSpacing = 2.5.dp
-                    )
-                    if (uiState.isTouchGuardActive) {
-                        StatusChip(label = "GUARD LOCKED", color = NothingRed)
-                    }
-                }
+                DotMatrixText(
+                    text = "LIVE STAGE",
+                    color = TechnicalGrayLight,
+                    dotSize = 1.7.dp,
+                    dotSpacing = 0.9.dp,
+                    charSpacing = 2.5.dp
+                )
                 if (uiState.isServiceRunning || uiState.isAccessibilityOverlayActive) {
                     GlyphPulseIndicator(
                         size = 12.dp,
@@ -251,39 +312,13 @@ fun MainScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Surface Style Segmented Switcher: Pure Black <-> Frosted Glass
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StyleSegmentPill(
-                    label = "PURE BLACK",
-                    selected = settings.islandStyle == IslandStyle.PURE_BLACK,
-                    modifier = Modifier.weight(1f),
-                    onClick = { SettingsRepository.update { it.copy(islandStyle = IslandStyle.PURE_BLACK) } }
-                )
-                StyleSegmentPill(
-                    label = "FROSTED GLASS",
-                    selected = settings.islandStyle == IslandStyle.FROSTED_GLASS,
-                    modifier = Modifier.weight(1f),
-                    onClick = { SettingsRepository.update { it.copy(islandStyle = IslandStyle.FROSTED_GLASS) } }
-                )
-            }
-
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Stage canvas with subtle dot-grid backdrop so Frosted Glass translucency reads clearly
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF151821), Color(0xFF0C0E13))
-                        )
-                    )
+                    .background(VoidHighlight)
                     .padding(vertical = 20.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
@@ -319,6 +354,7 @@ fun MainScreen(
                     onLongPressQuickHub = { IslandRepository.openQuickGlanceOverActive(context) },
                     onCycleNotification = IslandRepository::cycleNotification,
                     onTriggerNotificationAction = IslandRepository::triggerNotificationAction,
+                    onSendQuickReply = IslandRepository::sendNotificationQuickReply,
                     onCopyOtp = { key, code -> IslandRepository.copyOtpCode(context, key, code) },
                     onChangeMediaVolume = { pct -> IslandRepository.setMediaVolumeFromQuickHub(context, pct) },
                     onChangeBrightness = { pct -> IslandRepository.setBrightnessFromQuickHub(context, pct) },
@@ -354,7 +390,7 @@ fun MainScreen(
             }
         }
 
-        // Rear 13x13 Glyph Matrix + Sticky Note ("Pin to Island")
+        // Rear 13x13 Glyph Matrix Controls, Diagnostic & Live Preview
         NothingCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -371,7 +407,14 @@ fun MainScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Mirrors active timers, calls, charging, downloads & music to Nothing Phone (4a) Pro rear LEDs.",
+                        text = "SDK: ${uiState.glyphStatus.name}${if (uiState.glyphDiagnostic.isNotBlank()) " • ${uiState.glyphDiagnostic}" else ""}",
+                        color = if (uiState.glyphStatus == GlyphMatrixStatus.CONNECTED) NothingGreen else TechnicalGray,
+                        fontFamily = NothingMonoFontFamily,
+                        fontSize = 10.sp
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Displays music FFT, timers, downloads, charging, calls & notification app icons on Phone (4a) Pro rear LEDs.",
                         color = TechnicalGray,
                         fontSize = 11.sp
                     )
@@ -379,12 +422,76 @@ fun MainScreen(
                 Spacer(modifier = Modifier.width(10.dp))
                 GlyphMatrixMiniPreview(
                     content = uiState.content,
-                    enabled = settings.enableGlyphMatrix
+                    enabled = settings.enableGlyphMatrix,
+                    brightnessPercent = settings.glyphMatrixBrightness,
+                    spectrumBands = uiState.spectrumBands
                 )
             }
 
-            NothingDotDivider(modifier = Modifier.padding(vertical = 12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NothingPillButton(
+                    label = "TEST 13X13 MATRIX",
+                    accent = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { GlyphMatrixController.triggerHardwarePulseTest(context) }
+                )
+                NothingSwitch(
+                    checked = settings.enableGlyphMatrix,
+                    onCheckedChange = { c -> SettingsRepository.update { it.copy(enableGlyphMatrix = c) } }
+                )
+            }
 
+            Spacer(modifier = Modifier.height(8.dp))
+            CalibrationSlider(
+                label = "Matrix Brightness",
+                value = settings.glyphMatrixBrightness.toFloat(),
+                valueRange = 20f..100f,
+                unit = "%",
+                onValueChange = { v ->
+                    SettingsRepository.update { it.copy(glyphMatrixBrightness = v.roundToInt().coerceIn(20, 100)) }
+                }
+            )
+
+            ModuleToggleRow(
+                title = "Night Quiet Hours (${String.format(Locale.US, "%02d:00–%02d:00", settings.glyphNightStartHour, settings.glyphNightEndHour)})",
+                subtitle = "Keep rear 13x13 matrix dark overnight (except active calls)",
+                checked = settings.glyphNightModeEnabled,
+                onCheckedChange = { c -> SettingsRepository.update { it.copy(glyphNightModeEnabled = c) } }
+            )
+            if (settings.glyphNightModeEnabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NothingPillButton(
+                        label = "START ${String.format(Locale.US, "%02d:00", settings.glyphNightStartHour)}",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            SettingsRepository.update {
+                                it.copy(glyphNightStartHour = (it.glyphNightStartHour + 1) % 24)
+                            }
+                        }
+                    )
+                    NothingPillButton(
+                        label = "END ${String.format(Locale.US, "%02d:00", settings.glyphNightEndHour)}",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            SettingsRepository.update {
+                                it.copy(glyphNightEndHour = (it.glyphNightEndHour + 1) % 24)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // Pin to Island Sticky Note Card
+        NothingCard {
             DotMatrixText(
                 text = "PIN TO ISLAND",
                 color = TechnicalGrayLight,
@@ -480,7 +587,137 @@ fun MainScreen(
             }
         }
 
-        // Test Lab (v1.9.1 + v2.0.0 scenarios)
+        // Per-App Rules (Notification Blacklist + Auto Touch Guard Apps)
+        NothingCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAppRules = !showAppRules },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    DotMatrixText(
+                        text = "APP FILTERS & GUARD APPS",
+                        color = TechnicalGrayLight,
+                        dotSize = 1.6.dp,
+                        dotSpacing = 0.85.dp,
+                        charSpacing = 2.0.dp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Muted: ${settings.blockedNotificationPackages.size} • Auto-Guard: ${settings.touchGuardPackages.size} apps",
+                        color = TechnicalGray,
+                        fontSize = 11.sp,
+                        fontFamily = NothingMonoFontFamily
+                    )
+                }
+                NothingPillButton(
+                    label = if (showAppRules) "HIDE" else "MANAGE",
+                    onClick = { showAppRules = !showAppRules }
+                )
+            }
+
+            if (showAppRules) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = VoidElevated,
+                    border = BorderStroke(1.dp, HairlineBorderActive)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (appSearchQuery.isEmpty()) {
+                            Text(
+                                text = "Filter installed apps...",
+                                color = TechnicalGray,
+                                fontSize = 12.sp,
+                                fontFamily = NothingMonoFontFamily
+                            )
+                        }
+                        BasicTextField(
+                            value = appSearchQuery,
+                            onValueChange = { appSearchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = NothingWhite,
+                                fontSize = 12.sp,
+                                fontFamily = NothingMonoFontFamily
+                            ),
+                            cursorBrush = SolidColor(NothingRed),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                val filteredApps = installedApps.filter {
+                    appSearchQuery.isBlank() ||
+                        it.label.contains(appSearchQuery, ignoreCase = true) ||
+                        it.packageName.contains(appSearchQuery, ignoreCase = true)
+                }.take(18)
+
+                if (installedApps.isEmpty()) {
+                    Text(
+                        text = "Loading installed apps...",
+                        color = TechnicalGray,
+                        fontSize = 11.sp,
+                        fontFamily = NothingMonoFontFamily
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filteredApps.forEach { app ->
+                            val isMuted = app.packageName in settings.blockedNotificationPackages
+                            val isGuard = app.packageName in settings.touchGuardPackages
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = app.label,
+                                        color = NothingWhite,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        color = TechnicalGray,
+                                        fontSize = 10.sp,
+                                        fontFamily = NothingMonoFontFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SmallToggleChip(
+                                        label = if (isMuted) "MUTED" else "ALLOW",
+                                        active = isMuted,
+                                        onClick = { IslandRepository.toggleBlockedNotificationPackage(app.packageName) }
+                                    )
+                                    SmallToggleChip(
+                                        label = "GUARD",
+                                        active = isGuard,
+                                        onClick = { IslandRepository.toggleTouchGuardPackage(app.packageName) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Test Lab
         NothingCard {
             DotMatrixText(
                 text = "TEST LAB",
@@ -491,7 +728,7 @@ fun MainScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Simulate real-time states on both Live Stage and system overlay. Long-press pill for Quick Hub 2.0.",
+                text = "Simulate real-time states on Live Stage & overlay. Long-press pill for Quick Hub 2.0.",
                 color = TechnicalGray,
                 fontSize = 12.sp
             )
@@ -513,11 +750,6 @@ fun MainScreen(
                 NothingPillButton(label = "CHARGE", onClick = TestLabController::triggerCharging)
                 NothingPillButton(label = "VOLUME", onClick = TestLabController::triggerVolume)
                 NothingPillButton(label = "HANDOFF", onClick = TestLabController::triggerHandoff)
-                NothingPillButton(
-                    label = if (uiState.isTouchGuardActive) "GUARD ON" else "GUARD",
-                    accent = uiState.isTouchGuardActive,
-                    onClick = TestLabController::triggerTouchGuard
-                )
                 NothingPillButton(label = "MIC/CAM", accent = true, onClick = TestLabController::triggerPrivacy)
                 NothingPillButton(label = "RED REC", accent = true, onClick = TestLabController::triggerCriticalAlert)
                 NothingPillButton(label = "IDLE", onClick = TestLabController::resetToIdle)
@@ -555,9 +787,17 @@ fun MainScreen(
 
             PermissionRow(
                 title = "Notification access",
-                subtitle = "Required for live alerts, downloads, OTP copy, timers, calls & media sessions",
+                subtitle = "Required for live alerts, quick replies, downloads, OTP copy, timers & media",
                 granted = permissions.notificationListenerGranted,
                 onAction = onRequestNotificationListener
+            )
+            NothingDotDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+            PermissionRow(
+                title = "Audio FFT Visualizer",
+                subtitle = "Optional RECORD_AUDIO lets equalizer & 13x13 Glyph Matrix react to real music bass",
+                granted = permissions.recordAudioGranted,
+                onAction = onRequestRecordAudio
             )
             NothingDotDivider(modifier = Modifier.padding(vertical = 10.dp))
 
@@ -687,10 +927,10 @@ fun MainScreen(
             )
         }
 
-        // Modules & Style
+        // Gestures & Modules
         NothingCard {
             DotMatrixText(
-                text = "MODULES & STYLE",
+                text = "GESTURES & MODULES",
                 color = TechnicalGrayLight,
                 dotSize = 1.7.dp,
                 dotSpacing = 0.9.dp,
@@ -698,6 +938,53 @@ fun MainScreen(
             )
             Spacer(modifier = Modifier.height(10.dp))
 
+            GestureSelectorRow(
+                label = "Swipe Left / Right",
+                action = settings.swipeHorizontalAction,
+                onCycle = {
+                    val next = IslandSwipeAction.entries[(settings.swipeHorizontalAction.ordinal + 1) % IslandSwipeAction.entries.size]
+                    SettingsRepository.update { it.copy(swipeHorizontalAction = next) }
+                }
+            )
+            GestureSelectorRow(
+                label = "Swipe Up",
+                action = settings.swipeUpAction,
+                onCycle = {
+                    val next = IslandSwipeAction.entries[(settings.swipeUpAction.ordinal + 1) % IslandSwipeAction.entries.size]
+                    SettingsRepository.update { it.copy(swipeUpAction = next) }
+                }
+            )
+
+            NothingDotDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            ModuleToggleRow(
+                title = "Always Frosted Glass (Optional)",
+                subtitle = "Default is Pure Black; translucent glass automatically activates in fullscreen games & video",
+                checked = settings.islandStyle == IslandStyle.FROSTED_GLASS,
+                onCheckedChange = { c ->
+                    SettingsRepository.update {
+                        it.copy(islandStyle = if (c) IslandStyle.FROSTED_GLASS else IslandStyle.PURE_BLACK)
+                    }
+                }
+            )
+            ModuleToggleRow(
+                title = "Smart Touch Guard (Fullscreen Auto)",
+                subtitle = "Auto-lock & turn capsule into subtle glass inside fullscreen games, videos & selected Guard apps",
+                checked = settings.smartTouchGuard,
+                onCheckedChange = { c -> SettingsRepository.update { it.copy(smartTouchGuard = c) } }
+            )
+            ModuleToggleRow(
+                title = "Real Audio FFT Visualizer",
+                subtitle = "Drive equalizer bars, contour wave & 13x13 matrix from live music spectrum",
+                checked = settings.enableAudioVisualizer,
+                onCheckedChange = { c -> SettingsRepository.update { it.copy(enableAudioVisualizer = c) } }
+            )
+            ModuleToggleRow(
+                title = "Download Network Speed",
+                subtitle = "Show live MB/s / KB/s download speed during active file downloads",
+                checked = settings.enableNetworkSpeed,
+                onCheckedChange = { c -> SettingsRepository.update { it.copy(enableNetworkSpeed = c) } }
+            )
             ModuleToggleRow(
                 title = "Show pill when idle",
                 subtitle = "Keep subtle capsule around cutout vs active-events only",
@@ -709,18 +996,6 @@ fun MainScreen(
                 subtitle = "Signature red live indicators & attention signals",
                 checked = settings.useRedAccent,
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(useRedAccent = c) } }
-            )
-            ModuleToggleRow(
-                title = "Smart Touch Guard (Game / Video)",
-                subtitle = "Translucent glass capsule with accidental-tap lock in fullscreen games & video",
-                checked = settings.smartTouchGuard,
-                onCheckedChange = { c -> SettingsRepository.update { it.copy(smartTouchGuard = c) } }
-            )
-            ModuleToggleRow(
-                title = "13x13 Rear Glyph Matrix",
-                subtitle = "Mirror active timer, call, charge, downloads & music to Phone (4a) Pro rear matrix",
-                checked = settings.enableGlyphMatrix,
-                onCheckedChange = { c -> SettingsRepository.update { it.copy(enableGlyphMatrix = c) } }
             )
             ModuleToggleRow(
                 title = "Download Progress Live Activity",
@@ -759,8 +1034,8 @@ fun MainScreen(
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(enableCalls = c) } }
             )
             ModuleToggleRow(
-                title = "Charging Status & Wattage",
-                subtitle = "Dot-matrix battery meter with live ~W / mA and °C telemetry",
+                title = "Charging Status & ETA",
+                subtitle = "Dot-matrix battery meter with ~W / mA, °C & remaining charge time",
                 checked = settings.enableCharging,
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(enableCharging = c) } }
             )
@@ -854,6 +1129,87 @@ fun MainScreen(
     }
 }
 
+private fun loadLaunchableApps(pm: PackageManager, selfPkg: String): List<InstalledAppEntry> {
+    val query = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+    val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))
+    } else {
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(query, 0)
+    }
+    return resolved
+        .mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            if (pkg == selfPkg) return@mapNotNull null
+            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            InstalledAppEntry(packageName = pkg, label = label)
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
+}
+
+@Composable
+private fun GestureSelectorRow(
+    label: String,
+    action: IslandSwipeAction,
+    onCycle: () -> Unit
+) {
+    val actionLabel = when (action) {
+        IslandSwipeAction.DISMISS_OR_SKIP -> "DISMISS / SKIP"
+        IslandSwipeAction.EXPAND_COLLAPSE -> "EXPAND / COLLAPSE"
+        IslandSwipeAction.QUICK_HUB -> "QUICK HUB"
+        IslandSwipeAction.DISABLED -> "DISABLED"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = NothingWhite,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium
+        )
+        SmallToggleChip(
+            label = actionLabel,
+            active = action != IslandSwipeAction.DISABLED,
+            onClick = onCycle
+        )
+    }
+}
+
+@Composable
+private fun SmallToggleChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .height(26.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        color = if (active) NothingRed else VoidElevated,
+        border = BorderStroke(1.dp, if (active) NothingRed else HairlineBorderActive)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = NothingWhite,
+                fontSize = 9.sp,
+                fontFamily = NothingMonoFontFamily,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
 @Composable
 private fun StageGridBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
@@ -878,7 +1234,9 @@ private fun StageGridBackdrop(modifier: Modifier = Modifier) {
 @Composable
 private fun GlyphMatrixMiniPreview(
     content: IslandContent,
-    enabled: Boolean
+    enabled: Boolean,
+    brightnessPercent: Int = 100,
+    spectrumBands: List<Float> = emptyList()
 ) {
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(content, enabled) {
@@ -888,8 +1246,18 @@ private fun GlyphMatrixMiniPreview(
             phase += 0.4f
         }
     }
-    val frame = remember(content, enabled, phase) {
-        if (!enabled) null else GlyphMatrixRenderer.renderFrame(content, matrixLength = 13, phase = phase)
+    val frame = remember(content, enabled, phase, brightnessPercent, spectrumBands) {
+        if (!enabled) {
+            null
+        } else {
+            GlyphMatrixRenderer.renderFrame(
+                content = content,
+                matrixLength = 13,
+                phase = phase,
+                brightnessPercent = brightnessPercent,
+                spectrumBands = spectrumBands
+            )
+        }
     }
 
     Surface(
@@ -941,33 +1309,6 @@ private fun StatusChip(label: String, color: Color) {
                 dotSize = 1.25.dp,
                 dotSpacing = 0.6.dp,
                 charSpacing = 1.6.dp
-            )
-        }
-    }
-}
-
-@Composable
-private fun StyleSegmentPill(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .height(34.dp)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(17.dp),
-        color = if (selected) NothingWhite else VoidElevated,
-        border = BorderStroke(1.dp, if (selected) NothingWhite else HairlineBorderActive)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            DotMatrixText(
-                text = label,
-                color = if (selected) PureBlack else TechnicalGrayLight,
-                dotSize = 1.3.dp,
-                dotSpacing = 0.65.dp,
-                charSpacing = 1.8.dp
             )
         }
     }

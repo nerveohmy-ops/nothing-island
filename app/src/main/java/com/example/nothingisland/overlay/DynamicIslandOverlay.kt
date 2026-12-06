@@ -86,6 +86,7 @@ import com.example.nothingisland.model.IslandContent
 import com.example.nothingisland.model.IslandExpansion
 import com.example.nothingisland.model.IslandSettings
 import com.example.nothingisland.model.IslandStyle
+import com.example.nothingisland.model.IslandSwipeAction
 import com.example.nothingisland.model.IslandUiState
 import com.example.nothingisland.ui.components.DotMatrixBatteryMeter
 import com.example.nothingisland.ui.components.DotMatrixEqualizer
@@ -146,6 +147,8 @@ object IslandDimensions {
             is IslandContent.MediaPlayback -> 182f
             is IslandContent.NotificationAlert -> when {
                 content.otpCode != null -> 192f
+                content.hasQuickReply && content.actions.isNotEmpty() -> 216f
+                content.hasQuickReply -> 190f
                 content.actions.isNotEmpty() && content.text.isNotBlank() -> 192f
                 content.actions.isNotEmpty() || content.text.isNotBlank() -> 160f
                 else -> 132f
@@ -189,7 +192,7 @@ object IslandDimensions {
         is IslandContent.ActiveCall -> "call"
         is IslandContent.TimerEvent -> "timer"
         is IslandContent.NavigationEvent -> "nav"
-        is IslandContent.NotificationAlert -> "notif:${content.otpCode != null}:${content.text.isNotBlank()}:${content.actions.size}"
+        is IslandContent.NotificationAlert -> "notif:${content.otpCode != null}:${content.hasQuickReply}:${content.text.isNotBlank()}:${content.actions.size}"
         is IslandContent.DownloadProgress -> "dl"
         is IslandContent.MediaPlayback -> "media"
         is IslandContent.ChargingEvent -> "charge"
@@ -254,6 +257,7 @@ fun DynamicIslandOverlay(
     onLongPressQuickHub: () -> Unit = {},
     onCycleNotification: (Int) -> Unit = {},
     onTriggerNotificationAction: (Int) -> Unit = {},
+    onSendQuickReply: (String) -> Unit = {},
     onCopyOtp: (String, String) -> Unit = { _, _ -> },
     onChangeMediaVolume: (Int) -> Unit = {},
     onChangeBrightness: (Int) -> Unit = {},
@@ -441,6 +445,7 @@ fun DynamicIslandOverlay(
                 accentColor = mediaAccentColor,
                 intensity = beatIntensity,
                 phaseProvider = { beatPhase.floatValue },
+                bassLevel = if (uiState.isLiveAudioFft) uiState.bassLevel else null,
                 swipeOffsetX = animatedSwipeX,
                 isExpanded = isExpanded,
                 lowPower = lowPowerMode,
@@ -512,8 +517,8 @@ fun DynamicIslandOverlay(
                         }
                     }
                 }
-                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded) {
-                    if (isTouchGuarded) return@pointerInput
+                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded, settings.swipeUpAction) {
+                    if (isTouchGuarded || settings.swipeUpAction == IslandSwipeAction.DISABLED) return@pointerInput
                     var totalDrag = 0f
                     detectVerticalDragGestures(
                         onDragStart = { totalDrag = 0f },
@@ -521,7 +526,12 @@ fun DynamicIslandOverlay(
                         onDragEnd = {
                             if (totalDrag < -24f) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCollapseOrDismiss()
+                                when (settings.swipeUpAction) {
+                                    IslandSwipeAction.QUICK_HUB -> onLongPressQuickHub()
+                                    IslandSwipeAction.EXPAND_COLLAPSE -> if (uiState.expansion == IslandExpansion.EXPANDED) onToggleExpand()
+                                    IslandSwipeAction.DISMISS_OR_SKIP -> onCollapseOrDismiss()
+                                    IslandSwipeAction.DISABLED -> Unit
+                                }
                             } else if (totalDrag > 28f && uiState.expansion == IslandExpansion.COMPACT) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onToggleExpand()
@@ -529,8 +539,10 @@ fun DynamicIslandOverlay(
                         }
                     )
                 }
-                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded) {
-                    if (isTouchGuarded || uiState.expansion != IslandExpansion.COMPACT) return@pointerInput
+                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded, settings.swipeHorizontalAction) {
+                    if (isTouchGuarded || uiState.expansion != IslandExpansion.COMPACT || settings.swipeHorizontalAction == IslandSwipeAction.DISABLED) {
+                        return@pointerInput
+                    }
                     var dragX = 0f
                     detectHorizontalDragGestures(
                         onDragStart = {
@@ -549,17 +561,30 @@ fun DynamicIslandOverlay(
                         onDragEnd = {
                             isSwipingX = false
                             rawSwipeX = 0f
-                            if (uiState.content is IslandContent.MediaPlayback) {
-                                if (dragX < -64f) {
+                            when (settings.swipeHorizontalAction) {
+                                IslandSwipeAction.QUICK_HUB -> if (kotlin.math.abs(dragX) > 72f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onNext()
-                                } else if (dragX > 64f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onPrevious()
+                                    onLongPressQuickHub()
                                 }
-                            } else if (kotlin.math.abs(dragX) > 96f) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCollapseOrDismiss()
+                                IslandSwipeAction.EXPAND_COLLAPSE -> if (kotlin.math.abs(dragX) > 72f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleExpand()
+                                }
+                                IslandSwipeAction.DISMISS_OR_SKIP -> {
+                                    if (uiState.content is IslandContent.MediaPlayback) {
+                                        if (dragX < -64f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onNext()
+                                        } else if (dragX > 64f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onPrevious()
+                                        }
+                                    } else if (kotlin.math.abs(dragX) > 96f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCollapseOrDismiss()
+                                    }
+                                }
+                                IslandSwipeAction.DISABLED -> Unit
                             }
                         }
                     )
@@ -654,6 +679,7 @@ fun DynamicIslandOverlay(
                                 lowPower = lowPowerMode,
                                 useRedAccent = settings.useRedAccent,
                                 dynamicAlbumTint = settings.dynamicAlbumTint,
+                                spectrumBands = uiState.spectrumBands,
                                 touchGuardActive = isTouchGuarded,
                                 guardFlash = guardBlockedFlash,
                                 discAngleProvider = discAngleProvider
@@ -671,6 +697,7 @@ fun DynamicIslandOverlay(
                                 lowPower = lowPowerMode,
                                 useRedAccent = settings.useRedAccent,
                                 dynamicAlbumTint = settings.dynamicAlbumTint,
+                                spectrumBands = uiState.spectrumBands,
                                 discAngleProvider = discAngleProvider,
                                 onPlayPause = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -728,6 +755,10 @@ fun DynamicIslandOverlay(
                                 onTriggerNotificationAction = { idx ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onTriggerNotificationAction(idx)
+                                },
+                                onSendQuickReply = { reply ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSendQuickReply(reply)
                                 },
                                 onCopyOtp = { key, code ->
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -880,6 +911,7 @@ private fun CompactPill(
     lowPower: Boolean,
     useRedAccent: Boolean,
     dynamicAlbumTint: Boolean,
+    spectrumBands: List<Float>,
     touchGuardActive: Boolean,
     guardFlash: Boolean,
     discAngleProvider: () -> Float
@@ -1224,6 +1256,7 @@ private fun CompactPill(
                             animated = animated,
                             useRedAccent = useRedAccent || (dynamicAlbumTint && content.albumAccentArgb != null),
                             lowPower = lowPower,
+                            spectrumBands = spectrumBands,
                             peakColor = accent,
                             columns = 8,
                             rows = 6,
@@ -1353,6 +1386,7 @@ private fun ExpandedCard(
     lowPower: Boolean,
     useRedAccent: Boolean,
     dynamicAlbumTint: Boolean,
+    spectrumBands: List<Float>,
     discAngleProvider: () -> Float,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1369,6 +1403,7 @@ private fun ExpandedCard(
     onStartQuickStopwatch: () -> Unit,
     onCycleNotification: (Int) -> Unit,
     onTriggerNotificationAction: (Int) -> Unit,
+    onSendQuickReply: (String) -> Unit,
     onCopyOtp: (String, String) -> Unit,
     onChangeMediaVolume: (Int) -> Unit,
     onChangeBrightness: (Int) -> Unit,
@@ -1450,6 +1485,7 @@ private fun ExpandedCard(
                             animated = animated,
                             useRedAccent = useRedAccent || (dynamicAlbumTint && content.albumAccentArgb != null),
                             lowPower = lowPower,
+                            spectrumBands = spectrumBands,
                             peakColor = accent,
                             columns = 10,
                             rows = 6,
@@ -1798,6 +1834,21 @@ private fun ExpandedCard(
                     }
                 }
 
+                if (content.hasQuickReply && content.otpCode == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        listOf("ОК", "👍", "ЗАНЯТ", "В ПУТИ").forEach { reply ->
+                            QuickHubMiniChip(
+                                label = reply,
+                                accent = false,
+                                onClick = { onSendQuickReply(reply) }
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1858,11 +1909,15 @@ private fun ExpandedCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val speedSuffix = content.speedBytesPerSec?.takeIf { it > 0L && !content.isCompleted }
+                            ?.let { " • ↓ ${formatNetSpeed(it)}" }.orEmpty()
                         Text(
-                            text = if (content.isCompleted) "${content.appName} • Ready" else "${content.appName} • Downloading",
+                            text = if (content.isCompleted) "${content.appName} • Ready" else "${content.appName}$speedSuffix",
                             color = if (content.isCompleted) NothingGreen else TechnicalGrayLight,
                             fontSize = 11.sp,
-                            fontFamily = NothingMonoFontFamily
+                            fontFamily = NothingMonoFontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -2115,6 +2170,7 @@ private fun ExpandedCard(
                         val tempLabel = content.temperatureC?.let {
                             String.format(Locale.US, "%.1f°C", it)
                         } ?: "--°C"
+                        val etaLabel = content.chargeEtaMinutes?.let { "~${it}m" }
                         val tempColor = when {
                             (content.temperatureC ?: 0f) >= 44f -> NothingRed
                             (content.temperatureC ?: 0f) >= 39f -> NothingAmber
@@ -2141,6 +2197,14 @@ private fun ExpandedCard(
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = NothingMonoFontFamily
                         )
+                        if (etaLabel != null) {
+                            Text(
+                                text = etaLabel,
+                                color = NothingWhite,
+                                fontSize = 11.sp,
+                                fontFamily = NothingMonoFontFamily
+                            )
+                        }
                     }
                 }
             }
@@ -2672,6 +2736,15 @@ private fun formatMs(ms: Long): String {
     }
 }
 
+private fun formatNetSpeed(bytesPerSec: Long): String {
+    val kb = bytesPerSec / 1024.0
+    return if (kb >= 1024.0) {
+        String.format(Locale.US, "%.1f MB/s", kb / 1024.0)
+    } else {
+        String.format(Locale.US, "%.0f KB/s", kb.coerceAtLeast(1.0))
+    }
+}
+
 @Composable
 private fun SpinningMediaDisc(
     albumArt: Bitmap?,
@@ -3069,6 +3142,7 @@ private fun AudioContourWaveHalo(
     accentColor: Color,
     intensity: Float,
     phaseProvider: () -> Float,
+    bassLevel: Float? = null,
     swipeOffsetX: Float,
     isExpanded: Boolean,
     lowPower: Boolean = false,
@@ -3148,7 +3222,11 @@ private fun AudioContourWaveHalo(
             val h3 = 0.5f + 0.5f * sin(13f * theta - p * 5.1f)
             val crest = 0.46f * h1 + 0.34f * h2 + 0.20f * h3
             val waveShape = crest * crest
-            val beatEnvelope = 0.55f + 0.45f * sin(p * 3.1f)
+            val beatEnvelope = if (bassLevel != null) {
+                (0.42f + 0.85f * bassLevel.coerceIn(0f, 1f))
+            } else {
+                0.55f + 0.45f * sin(p * 3.1f)
+            }
             val lift = intensity * (baseRimPx + maxLiftPx * waveShape * beatEnvelope)
 
             ptsX[i] = geoCache.baseX[i] + geoCache.normX[i] * lift

@@ -3,6 +3,7 @@ package com.example.nothingisland.data.sources
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -315,9 +317,10 @@ class IslandNotificationListenerService :
             }
         }
 
-        // Skip persistent non-timer background notifications and quiet updates
+        // Skip persistent non-timer background notifications, blocked packages, and quiet updates
         if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
         if (notification.category == Notification.CATEGORY_TRANSPORT) return
+        if (pkg in SettingsRepository.settings.value.blockedNotificationPackages) return
         if (alreadyTracked && (notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) return
         if (isInitialSync) return
 
@@ -356,6 +359,9 @@ class IslandNotificationListenerService :
                 null
             }
         }.take(2)
+        val hasReply = notification.actions.orEmpty().any { action ->
+            action.actionIntent != null && !action.remoteInputs.isNullOrEmpty()
+        }
 
         IslandRepository.postNotification(
             IslandContent.NotificationAlert(
@@ -367,7 +373,8 @@ class IslandNotificationListenerService :
                 appIcon = iconBmp,
                 timestampMs = sbn.postTime,
                 actions = quickActions,
-                otpCode = otpCode
+                otpCode = otpCode,
+                hasQuickReply = hasReply
             )
         )
     }
@@ -418,6 +425,20 @@ class IslandNotificationListenerService :
     override fun triggerNotificationAction(key: String, actionIndex: Int) {
         val action = activeSbnMap[key]?.actions?.getOrNull(actionIndex) ?: return
         action.actionIntent?.let { sendPendingIntentSafely(it) }
+    }
+
+    override fun sendQuickReply(key: String, replyText: String) {
+        val action = activeSbnMap[key]?.actions.orEmpty().firstOrNull {
+            it.actionIntent != null && !it.remoteInputs.isNullOrEmpty()
+        } ?: return
+        val inputs = action.remoteInputs ?: return
+        val fillIntent = Intent()
+        val bundle = Bundle()
+        for (input in inputs) {
+            bundle.putCharSequence(input.resultKey, replyText)
+        }
+        RemoteInput.addResultsToIntent(inputs, fillIntent, bundle)
+        sendPendingIntentSafely(action.actionIntent, fillIntent = fillIntent)
     }
 
     private fun extractNavDistance(text: String): String? {
@@ -651,21 +672,37 @@ class IslandNotificationListenerService :
         runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
     }
 
-    private fun sendPendingIntentSafely(pending: PendingIntent, onFailure: (() -> Unit)? = null) {
+    private fun sendPendingIntentSafely(
+        pending: PendingIntent,
+        fillIntent: Intent? = null,
+        onFailure: (() -> Unit)? = null
+    ) {
         runCatching {
-            if (Build.VERSION.SDK_INT >= 36) {
-                val opts = ActivityOptions.makeBasic()
-                opts.setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
-                )
-                pending.send(opts.toBundle())
+            val optsBundle = if (Build.VERSION.SDK_INT >= 36) {
+                ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                    )
+                }.toBundle()
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val opts = ActivityOptions.makeBasic()
                 @Suppress("DEPRECATION")
-                opts.setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                )
-                pending.send(opts.toBundle())
+                ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }.toBundle()
+            } else {
+                null
+            }
+
+            if (fillIntent != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && optsBundle != null) {
+                    pending.send(this, 0, fillIntent, null, null, null, optsBundle)
+                } else {
+                    pending.send(this, 0, fillIntent)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && optsBundle != null) {
+                pending.send(optsBundle)
             } else {
                 pending.send()
             }

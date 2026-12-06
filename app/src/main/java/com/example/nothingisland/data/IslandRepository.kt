@@ -7,6 +7,7 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.TrafficStats
 import android.os.Build
 import android.provider.Settings
 import com.example.nothingisland.model.CutoutMetrics
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -41,6 +43,7 @@ interface NotificationActionDelegate {
     fun openNotification(key: String, packageName: String)
     fun dismissNotification(key: String)
     fun triggerNotificationAction(key: String, actionIndex: Int)
+    fun sendQuickReply(key: String, replyText: String)
 }
 
 interface TimerActionDelegate {
@@ -58,6 +61,7 @@ object IslandRepository {
     private var transientJob: Job? = null
     private var notificationCollapseJob: Job? = null
     private var downloadDoneJob: Job? = null
+    private var networkSpeedJob: Job? = null
     private var sandboxMediaJob: Job? = null
     private var sandboxTimerJob: Job? = null
     private var sandboxDownloadJob: Job? = null
@@ -152,10 +156,20 @@ object IslandRepository {
         _uiState.value = _uiState.value.copy(isNotificationListenerConnected = connected)
     }
 
-    fun setGlyphStatus(status: GlyphMatrixStatus) {
-        if (_uiState.value.glyphStatus != status) {
-            _uiState.value = _uiState.value.copy(glyphStatus = status)
+    fun setGlyphStatus(status: GlyphMatrixStatus, diagnostic: String? = null) {
+        val current = _uiState.value
+        val nextDiag = diagnostic ?: current.glyphDiagnostic
+        if (current.glyphStatus != status || current.glyphDiagnostic != nextDiag) {
+            _uiState.value = current.copy(glyphStatus = status, glyphDiagnostic = nextDiag)
         }
+    }
+
+    fun updateAudioSpectrum(bands: List<Float>, bassLevel: Float, isLiveFft: Boolean) {
+        _uiState.value = _uiState.value.copy(
+            spectrumBands = bands,
+            bassLevel = bassLevel.coerceIn(0f, 1f),
+            isLiveAudioFft = isLiveFft
+        )
     }
 
     fun setScreenInteractive(interactive: Boolean) {
@@ -263,10 +277,12 @@ object IslandRepository {
         if (isTransientForegroundPackage(nextPkg)) return
         val prevPkg = _uiState.value.foregroundPackage
         val prevFullscreen = _uiState.value.isFullscreenApp
-        val effectiveFullscreen = isFullscreen || (nextPkg in knownGameOrVideoPackages && _uiState.value.isLandscape)
+        val settings = SettingsRepository.settings.value
+        val effectiveFullscreen = isFullscreen ||
+            nextPkg in settings.touchGuardPackages ||
+            (nextPkg in knownGameOrVideoPackages && _uiState.value.isLandscape)
         if (prevPkg == nextPkg && prevFullscreen == effectiveFullscreen) return
 
-        val settings = SettingsRepository.settings.value
         var shouldScheduleHandoffCollapse = false
 
         synchronized(this) {
@@ -310,13 +326,30 @@ object IslandRepository {
 
     private fun recomputeTouchGuardLocked(settings: IslandSettings) {
         val state = _uiState.value
+        val inGuardApp = state.foregroundPackage != null && state.foregroundPackage in settings.touchGuardPackages
         val active = state.manualTouchGuard ||
-            (settings.smartTouchGuard && (state.isFullscreenApp || (!settings.hideInLandscape && state.isLandscape)))
+            (settings.smartTouchGuard && (state.isFullscreenApp || inGuardApp || (!settings.hideInLandscape && state.isLandscape)))
         if (state.isTouchGuardActive != active) {
             _uiState.value = state.copy(isTouchGuardActive = active)
         }
         if (stateMachine.quickGlance != null) {
             stateMachine.updateQuickGlance(touchGuardLocked = active)
+        }
+    }
+
+    fun toggleBlockedNotificationPackage(packageName: String) {
+        SettingsRepository.update { s ->
+            val next = s.blockedNotificationPackages.toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            s.copy(blockedNotificationPackages = next)
+        }
+    }
+
+    fun toggleTouchGuardPackage(packageName: String) {
+        SettingsRepository.update { s ->
+            val next = s.touchGuardPackages.toMutableSet()
+            if (!next.add(packageName)) next.remove(packageName)
+            s.copy(touchGuardPackages = next)
         }
     }
 
@@ -405,7 +438,8 @@ object IslandRepository {
         isFastCharging: Boolean,
         watts: Float? = null,
         currentMa: Int? = null,
-        temperatureC: Float? = null
+        temperatureC: Float? = null,
+        chargeEtaMinutes: Int? = null
     ) {
         updateBattery(percent, isCharging)
         if (!SettingsRepository.settings.value.enableCharging) return
@@ -416,7 +450,8 @@ object IslandRepository {
                 isFastCharging = isFastCharging || (watts != null && watts >= 15f),
                 watts = watts,
                 currentMa = currentMa,
-                temperatureC = temperatureC
+                temperatureC = temperatureC,
+                chargeEtaMinutes = chargeEtaMinutes
             ),
             durationMs = 4200L
         )
@@ -427,7 +462,8 @@ object IslandRepository {
         isCharging: Boolean,
         watts: Float?,
         currentMa: Int?,
-        temperatureC: Float?
+        temperatureC: Float?,
+        chargeEtaMinutes: Int? = null
     ) {
         synchronized(this) {
             val current = stateMachine.transientSystem as? IslandContent.ChargingEvent ?: return
@@ -438,7 +474,8 @@ object IslandRepository {
                     isFastCharging = current.isFastCharging || (watts != null && watts >= 15f),
                     watts = watts ?: current.watts,
                     currentMa = currentMa ?: current.currentMa,
-                    temperatureC = temperatureC ?: current.temperatureC
+                    temperatureC = temperatureC ?: current.temperatureC,
+                    chargeEtaMinutes = chargeEtaMinutes ?: current.chargeEtaMinutes
                 )
             )
             publishLocked()
@@ -604,16 +641,53 @@ object IslandRepository {
         if (!SettingsRepository.settings.value.enableDownloads) return
         downloadDoneJob?.cancel()
         synchronized(this) {
-            stateMachine.setDownload(download)
+            val prevSpeed = stateMachine.activeDownload?.takeIf { it.key == download.key }?.speedBytesPerSec
+            stateMachine.setDownload(download.copy(speedBytesPerSec = download.speedBytesPerSec ?: prevSpeed))
             publishLocked()
         }
         if (download.isCompleted) {
+            networkSpeedJob?.cancel()
             scheduleDownloadDoneDismiss(download.key)
+        } else if (!download.isSandbox && SettingsRepository.settings.value.enableNetworkSpeed) {
+            ensureNetworkSpeedSampler(download.key)
+        }
+    }
+
+    private fun ensureNetworkSpeedSampler(targetKey: String) {
+        if (networkSpeedJob?.isActive == true) return
+        networkSpeedJob = scope.launch {
+            var prevRx = runCatching { TrafficStats.getTotalRxBytes() }.getOrDefault(TrafficStats.UNSUPPORTED.toLong())
+            var prevMs = System.currentTimeMillis()
+            while (isActive) {
+                delay(1000L)
+                val nowRx = runCatching { TrafficStats.getTotalRxBytes() }.getOrDefault(TrafficStats.UNSUPPORTED.toLong())
+                val nowMs = System.currentTimeMillis()
+                val dtMs = (nowMs - prevMs).coerceAtLeast(1L)
+                val speed = if (prevRx >= 0L && nowRx >= prevRx && prevRx != TrafficStats.UNSUPPORTED.toLong()) {
+                    ((nowRx - prevRx) * 1000L) / dtMs
+                } else {
+                    null
+                }
+                prevRx = nowRx
+                prevMs = nowMs
+
+                synchronized(this@IslandRepository) {
+                    val active = stateMachine.activeDownload
+                    if (active == null || active.key != targetKey || active.isCompleted || active.isSandbox) {
+                        return@launch
+                    }
+                    if (speed != null) {
+                        stateMachine.setDownload(active.copy(speedBytesPerSec = speed))
+                        publishLocked()
+                    }
+                }
+            }
         }
     }
 
     fun completeDownload(key: String, title: String? = null) {
         if (!SettingsRepository.settings.value.enableDownloads) return
+        networkSpeedJob?.cancel()
         synchronized(this) {
             val existing = stateMachine.activeDownload ?: return
             if (existing.key != key) return
@@ -623,7 +697,8 @@ object IslandRepository {
                     progress = existing.max.coerceAtLeast(100),
                     max = existing.max.coerceAtLeast(100),
                     isIndeterminate = false,
-                    isCompleted = true
+                    isCompleted = true,
+                    speedBytesPerSec = null
                 )
             )
             publishLocked()
@@ -811,6 +886,22 @@ object IslandRepository {
             stateMachine.collapseOnly()
             publishLocked()
         }
+    }
+
+    fun sendNotificationQuickReply(replyText: String) {
+        val alert = synchronized(this) { stateMachine.activeNotification } ?: return
+        if (!alert.isSandbox) {
+            notificationDelegate?.sendQuickReply(alert.key, replyText)
+        }
+        synchronized(this) {
+            stateMachine.dismissNotificationByKey(alert.key)
+            stateMachine.collapseOnly()
+            publishLocked()
+        }
+        showTransient(
+            IslandContent.RingerEvent(modeLabel = "SENT: ${replyText.take(8)}"),
+            durationMs = 1500L
+        )
     }
 
     fun toggleExpansion(context: Context? = null) {
@@ -1418,6 +1509,7 @@ object IslandRepository {
                 title = "NothingOS-4aPro-OTA.zip",
                 progress = 12,
                 max = 100,
+                speedBytesPerSec = 14_800_000L,
                 isSandbox = true
             )
         )
@@ -1426,8 +1518,13 @@ object IslandRepository {
                 delay(450L)
                 synchronized(this@IslandRepository) {
                     if (stateMachine.activeDownload?.key != key) return@launch
+                    val fakeSpeed = (11_500_000L + (p * 75_000L))
                     stateMachine.setDownload(
-                        stateMachine.activeDownload!!.copy(progress = p, isCompleted = false)
+                        stateMachine.activeDownload!!.copy(
+                            progress = p,
+                            isCompleted = false,
+                            speedBytesPerSec = fakeSpeed
+                        )
                     )
                     publishLocked()
                 }
@@ -1465,6 +1562,7 @@ object IslandRepository {
         sandboxTimerJob?.cancel()
         sandboxDownloadJob?.cancel()
         downloadDoneJob?.cancel()
+        networkSpeedJob?.cancel()
         transientJob?.cancel()
         notificationCollapseJob?.cancel()
         quickGlanceTimeoutJob?.cancel()

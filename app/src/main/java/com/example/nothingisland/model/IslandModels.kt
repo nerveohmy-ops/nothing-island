@@ -7,6 +7,13 @@ enum class IslandStyle {
     FROSTED_GLASS
 }
 
+enum class IslandSwipeAction {
+    DISMISS_OR_SKIP,
+    EXPAND_COLLAPSE,
+    QUICK_HUB,
+    DISABLED
+}
+
 enum class GlyphMatrixStatus {
     UNAVAILABLE,
     CONNECTING,
@@ -30,7 +37,7 @@ data class CutoutMetrics(
 
 data class IslandSettings(
     val enabled: Boolean = true,
-    val islandStyle: IslandStyle = IslandStyle.FROSTED_GLASS,
+    val islandStyle: IslandStyle = IslandStyle.PURE_BLACK,
     val offsetXdp: Float = 0f,
     val offsetYdp: Float = 6f,
     val cutoutGapDp: Float = 42f,
@@ -53,6 +60,12 @@ data class IslandSettings(
     val enableDownloads: Boolean = true,
     val enableOtpDetection: Boolean = true,
     val enableGlyphMatrix: Boolean = true,
+    val enableAudioVisualizer: Boolean = true,
+    val enableNetworkSpeed: Boolean = true,
+    val glyphMatrixBrightness: Int = 100,
+    val glyphNightModeEnabled: Boolean = false,
+    val glyphNightStartHour: Int = 23,
+    val glyphNightEndHour: Int = 7,
     val smartHandoff: Boolean = true,
     val smartTouchGuard: Boolean = true,
     val dynamicAlbumTint: Boolean = true,
@@ -62,6 +75,10 @@ data class IslandSettings(
     val hideInLandscape: Boolean = true,
     val ecoMode: Boolean = false,
     val autoCollapseSeconds: Int = 5,
+    val swipeHorizontalAction: IslandSwipeAction = IslandSwipeAction.DISMISS_OR_SKIP,
+    val swipeUpAction: IslandSwipeAction = IslandSwipeAction.DISMISS_OR_SKIP,
+    val blockedNotificationPackages: Set<String> = emptySet(),
+    val touchGuardPackages: Set<String> = emptySet(),
     val pinnedNote: String? = null
 )
 
@@ -120,6 +137,7 @@ sealed interface IslandContent {
         val stackCount: Int = 1,
         val stackIndex: Int = 1,
         val otpCode: String? = null,
+        val hasQuickReply: Boolean = false,
         val isSandbox: Boolean = false
     ) : IslandContent
 
@@ -131,6 +149,7 @@ sealed interface IslandContent {
         val max: Int,
         val isIndeterminate: Boolean = false,
         val isCompleted: Boolean = false,
+        val speedBytesPerSec: Long? = null,
         val packageName: String = "",
         val appIcon: Bitmap? = null,
         val isSandbox: Boolean = false
@@ -172,7 +191,8 @@ sealed interface IslandContent {
         val isFastCharging: Boolean,
         val watts: Float? = null,
         val currentMa: Int? = null,
-        val temperatureC: Float? = null
+        val temperatureC: Float? = null,
+        val chargeEtaMinutes: Int? = null
     ) : IslandContent
 
     data class BluetoothEvent(
@@ -224,6 +244,10 @@ data class IslandUiState(
     val manualTouchGuard: Boolean = false,
     val isTouchGuardActive: Boolean = false,
     val glyphStatus: GlyphMatrixStatus = GlyphMatrixStatus.UNAVAILABLE,
+    val glyphDiagnostic: String = "",
+    val spectrumBands: List<Float> = emptyList(),
+    val bassLevel: Float = 0f,
+    val isLiveAudioFft: Boolean = false,
     val pinnedNote: String? = null,
     val cutoutMetrics: CutoutMetrics = CutoutMetrics()
 )
