@@ -44,7 +44,6 @@ object SettingsRepository {
     private const val KEY_GLYPH_NIGHT_START = "glyph_night_start"
     private const val KEY_GLYPH_NIGHT_END = "glyph_night_end"
     private const val KEY_SMART_HANDOFF = "smart_handoff"
-    private const val KEY_SMART_TOUCH_GUARD = "smart_touch_guard"
     private const val KEY_ALBUM_TINT = "dynamic_album_tint"
     private const val KEY_MUSIC_GLOW = "music_contour_glow"
     private const val KEY_RIM_PROGRESS = "rim_progress"
@@ -55,7 +54,6 @@ object SettingsRepository {
     private const val KEY_SWIPE_H = "swipe_horizontal_action"
     private const val KEY_SWIPE_UP = "swipe_up_action"
     private const val KEY_BLOCKED_NOTIF_PKGS = "blocked_notif_pkgs"
-    private const val KEY_TOUCH_GUARD_PKGS = "touch_guard_pkgs"
     private const val KEY_PINNED_NOTE = "pinned_note"
 
     private val _settings = MutableStateFlow(IslandSettings())
@@ -137,7 +135,6 @@ object SettingsRepository {
             glyphNightStartHour = p.getInt(KEY_GLYPH_NIGHT_START, 23).coerceIn(0, 23),
             glyphNightEndHour = p.getInt(KEY_GLYPH_NIGHT_END, 7).coerceIn(0, 23),
             smartHandoff = p.getBoolean(KEY_SMART_HANDOFF, true),
-            smartTouchGuard = p.getBoolean(KEY_SMART_TOUCH_GUARD, true),
             dynamicAlbumTint = p.getBoolean(KEY_ALBUM_TINT, true),
             musicContourGlow = p.getBoolean(KEY_MUSIC_GLOW, true),
             rimProgressEnabled = p.getBoolean(KEY_RIM_PROGRESS, true),
@@ -148,7 +145,6 @@ object SettingsRepository {
             swipeHorizontalAction = swipeH,
             swipeUpAction = swipeU,
             blockedNotificationPackages = p.getStringSet(KEY_BLOCKED_NOTIF_PKGS, emptySet())?.toSet() ?: emptySet(),
-            touchGuardPackages = p.getStringSet(KEY_TOUCH_GUARD_PKGS, emptySet())?.toSet() ?: emptySet(),
             pinnedNote = p.getString(KEY_PINNED_NOTE, null)?.takeIf { it.isNotBlank() }
         )
     }
@@ -185,7 +181,6 @@ object SettingsRepository {
             .putInt(KEY_GLYPH_NIGHT_START, s.glyphNightStartHour)
             .putInt(KEY_GLYPH_NIGHT_END, s.glyphNightEndHour)
             .putBoolean(KEY_SMART_HANDOFF, s.smartHandoff)
-            .putBoolean(KEY_SMART_TOUCH_GUARD, s.smartTouchGuard)
             .putBoolean(KEY_ALBUM_TINT, s.dynamicAlbumTint)
             .putBoolean(KEY_MUSIC_GLOW, s.musicContourGlow)
             .putBoolean(KEY_RIM_PROGRESS, s.rimProgressEnabled)
@@ -196,7 +191,6 @@ object SettingsRepository {
             .putString(KEY_SWIPE_H, s.swipeHorizontalAction.name)
             .putString(KEY_SWIPE_UP, s.swipeUpAction.name)
             .putStringSet(KEY_BLOCKED_NOTIF_PKGS, s.blockedNotificationPackages)
-            .putStringSet(KEY_TOUCH_GUARD_PKGS, s.touchGuardPackages)
             .putString(KEY_PINNED_NOTE, s.pinnedNote)
             .apply()
     }

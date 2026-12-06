@@ -283,7 +283,7 @@ class IslandRepositoryTest {
     }
 
     @Test
-    fun chargingTelemetry_pomodoro_touchGuard_andPinnedNote_workCleanly() {
+    fun chargingTelemetry_pomodoro_andPinnedNote_workCleanly() {
         IslandRepository.postChargingEvent(
             percent = 82,
             isCharging = true,
@@ -303,11 +303,6 @@ class IslandRepositoryTest {
         assertEquals("POMO FOCUS", pomo.label)
         assertEquals(25 * 60_000L, pomo.totalMs)
 
-        IslandRepository.toggleManualTouchGuard()
-        assertTrue(IslandRepository.uiState.value.isTouchGuardActive)
-        IslandRepository.toggleManualTouchGuard()
-        assertFalse(IslandRepository.uiState.value.isTouchGuardActive)
-
         IslandRepository.clearAllSandboxAndReset()
         IslandRepository.pinNote("Gate B12")
         val note = IslandRepository.uiState.value.content as IslandContent.PinnedNote
@@ -315,14 +310,7 @@ class IslandRepositoryTest {
     }
 
     @Test
-    fun v21Features_perAppTouchGuard_audioFft_andQuickReply() {
-        IslandRepository.toggleTouchGuardPackage("com.supercell.brawlstars")
-        IslandRepository.onForegroundAppChanged("com.supercell.brawlstars", isFullscreen = false)
-        assertTrue(IslandRepository.uiState.value.isTouchGuardActive)
-
-        IslandRepository.onForegroundAppChanged("com.nothing.launcher", isFullscreen = false)
-        assertFalse(IslandRepository.uiState.value.isTouchGuardActive)
-
+    fun v21Features_audioFft_andQuickReply() {
         IslandRepository.updateAudioSpectrum(listOf(0.8f, 0.5f, 0.3f), bassLevel = 0.72f, isLiveFft = true)
         assertTrue(IslandRepository.uiState.value.isLiveAudioFft)
         assertEquals(0.72f, IslandRepository.uiState.value.bassLevel)

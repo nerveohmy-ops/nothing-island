@@ -217,7 +217,6 @@ class IslandStateMachine {
         brightnessPercent: Int = 50,
         canWriteBrightness: Boolean = false,
         pinnedNote: String? = null,
-        touchGuardLocked: Boolean = false,
         allowOverActive: Boolean = false
     ) {
         if (allowOverActive || resolveContent() is IslandContent.Idle || resolveContent() is IslandContent.PinnedNote) {
@@ -227,8 +226,7 @@ class IslandStateMachine {
                 mediaVolumePercent = mediaVolumePercent,
                 brightnessPercent = brightnessPercent,
                 canWriteBrightness = canWriteBrightness,
-                pinnedNote = pinnedNote,
-                touchGuardLocked = touchGuardLocked
+                pinnedNote = pinnedNote
             )
             quickGlanceForced = allowOverActive
             userExpanded = true
@@ -241,8 +239,7 @@ class IslandStateMachine {
         mediaVolumePercent: Int? = null,
         brightnessPercent: Int? = null,
         canWriteBrightness: Boolean? = null,
-        pinnedNote: String? = quickGlance?.pinnedNote,
-        touchGuardLocked: Boolean? = null
+        pinnedNote: String? = quickGlance?.pinnedNote
     ) {
         val current = quickGlance ?: return
         quickGlance = current.copy(
@@ -251,8 +248,7 @@ class IslandStateMachine {
             mediaVolumePercent = mediaVolumePercent ?: current.mediaVolumePercent,
             brightnessPercent = brightnessPercent ?: current.brightnessPercent,
             canWriteBrightness = canWriteBrightness ?: current.canWriteBrightness,
-            pinnedNote = pinnedNote,
-            touchGuardLocked = touchGuardLocked ?: current.touchGuardLocked
+            pinnedNote = pinnedNote
         )
     }
 

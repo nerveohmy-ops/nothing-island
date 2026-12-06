@@ -184,8 +184,7 @@ class OverlayHostController(
                             onOpenNoteEditor = {
                                 IslandRepository.collapseOnly()
                                 openMainForNoteEditor()
-                            },
-                            onToggleTouchGuard = IslandRepository::toggleManualTouchGuard
+                            }
                         )
                     }
                 }
@@ -228,19 +227,11 @@ class OverlayHostController(
             setWillNotDraw(true)
             visibility = if (!effectiveHidden && isVisualIdle) View.VISIBLE else View.GONE
             setOnClickListener { v ->
-                if (IslandRepository.uiState.value.isTouchGuardActive) {
-                    // Anti-misclick: ignore single taps when Smart Touch Guard is active
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                } else {
-                    v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    IslandRepository.toggleExpansion(context)
-                }
+                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                IslandRepository.toggleExpansion(context)
             }
             setOnLongClickListener { v ->
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                if (IslandRepository.uiState.value.isTouchGuardActive) {
-                    IslandRepository.setManualTouchGuard(false)
-                }
                 IslandRepository.openQuickGlanceOverActive(context)
                 true
             }

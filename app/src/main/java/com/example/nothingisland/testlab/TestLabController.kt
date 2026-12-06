@@ -119,10 +119,6 @@ object TestLabController {
         IslandRepository.simulateAppHandoffDemo()
     }
 
-    fun triggerTouchGuard() {
-        IslandRepository.toggleManualTouchGuard()
-    }
-
     fun triggerCriticalAlert() {
         IslandRepository.postCriticalAlert(
             IslandContent.CriticalAlert(

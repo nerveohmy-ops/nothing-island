@@ -61,7 +61,6 @@ data class IslandSettings(
     val glyphNightStartHour: Int = 23,
     val glyphNightEndHour: Int = 7,
     val smartHandoff: Boolean = true,
-    val smartTouchGuard: Boolean = true,
     val dynamicAlbumTint: Boolean = true,
     val musicContourGlow: Boolean = true,
     val rimProgressEnabled: Boolean = true,
@@ -72,7 +71,6 @@ data class IslandSettings(
     val swipeHorizontalAction: IslandSwipeAction = IslandSwipeAction.DISMISS_OR_SKIP,
     val swipeUpAction: IslandSwipeAction = IslandSwipeAction.DISMISS_OR_SKIP,
     val blockedNotificationPackages: Set<String> = emptySet(),
-    val touchGuardPackages: Set<String> = emptySet(),
     val pinnedNote: String? = null
 )
 
@@ -215,8 +213,7 @@ sealed interface IslandContent {
         val mediaVolumePercent: Int = 50,
         val brightnessPercent: Int = 50,
         val canWriteBrightness: Boolean = false,
-        val pinnedNote: String? = null,
-        val touchGuardLocked: Boolean = false
+        val pinnedNote: String? = null
     ) : IslandContent
 }
 
@@ -234,9 +231,6 @@ data class IslandUiState(
     val isScreenInteractive: Boolean = true,
     val isPowerSaveActive: Boolean = false,
     val isLandscape: Boolean = false,
-    val isFullscreenApp: Boolean = false,
-    val manualTouchGuard: Boolean = false,
-    val isTouchGuardActive: Boolean = false,
     val glyphStatus: GlyphMatrixStatus = GlyphMatrixStatus.UNAVAILABLE,
     val glyphDiagnostic: String = "",
     val spectrumBands: List<Float> = emptyList(),

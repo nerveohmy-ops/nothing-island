@@ -188,7 +188,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusChip(label = "4A PRO", color = NothingRed)
-                        StatusChip(label = "V2.1.1", color = NothingWhite)
+                        StatusChip(label = "V2.1.2", color = NothingWhite)
                         Text(
                             text = when {
                                 uiState.isAccessibilityOverlayActive -> "TOP-LAYER"
@@ -237,53 +237,6 @@ fun MainScreen(
                         SettingsRepository.update { it.copy(enabled = checked) }
                         onToggleService(checked)
                     }
-                )
-            }
-        }
-
-        // Dedicated In-App Touch Guard Switch (Lock / Game & Fullscreen Video Mode)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = if (uiState.isTouchGuardActive) Color(0xFF191215) else VoidElevated,
-            border = BorderStroke(
-                1.dp,
-                if (uiState.isTouchGuardActive) NothingRed.copy(alpha = 0.7f) else HairlineBorderActive
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DotMatrixText(
-                            text = "TOUCH GUARD LOCK",
-                            color = if (uiState.isTouchGuardActive) NothingRed else NothingWhite,
-                            dotSize = 1.45.dp,
-                            dotSpacing = 0.7.dp,
-                            charSpacing = 2.dp
-                        )
-                        if (uiState.isTouchGuardActive) {
-                            StatusChip(label = "LOCKED", color = NothingRed)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Locks capsule from accidental taps & dims to 56% opacity (auto-active in fullscreen games/video).",
-                        color = TechnicalGray,
-                        fontSize = 11.sp
-                    )
-                }
-                NothingSwitch(
-                    checked = uiState.manualTouchGuard,
-                    onCheckedChange = { checked -> IslandRepository.setManualTouchGuard(checked) }
                 )
             }
         }
@@ -362,8 +315,7 @@ fun MainScreen(
                     onOpenNoteEditor = {
                         IslandRepository.collapseOnly()
                         noteFocusRequester.requestFocus()
-                    },
-                    onToggleTouchGuard = IslandRepository::toggleManualTouchGuard
+                    }
                 )
             }
 
@@ -586,7 +538,7 @@ fun MainScreen(
             }
         }
 
-        // Per-App Rules (Notification Blacklist + Auto Touch Guard Apps)
+        // Per-App Rules (Notification Blacklist)
         NothingCard {
             Row(
                 modifier = Modifier
@@ -597,7 +549,7 @@ fun MainScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     DotMatrixText(
-                        text = "APP FILTERS & GUARD APPS",
+                        text = "APP NOTIFICATION FILTERS",
                         color = TechnicalGrayLight,
                         dotSize = 1.6.dp,
                         dotSpacing = 0.85.dp,
@@ -605,7 +557,7 @@ fun MainScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Muted: ${settings.blockedNotificationPackages.size} • Auto-Guard: ${settings.touchGuardPackages.size} apps",
+                        text = "Muted notifications: ${settings.blockedNotificationPackages.size} apps",
                         color = TechnicalGray,
                         fontSize = 11.sp,
                         fontFamily = NothingMonoFontFamily
@@ -674,7 +626,6 @@ fun MainScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         filteredApps.forEach { app ->
                             val isMuted = app.packageName in settings.blockedNotificationPackages
-                            val isGuard = app.packageName in settings.touchGuardPackages
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -697,18 +648,11 @@ fun MainScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SmallToggleChip(
-                                        label = if (isMuted) "MUTED" else "ALLOW",
-                                        active = isMuted,
-                                        onClick = { IslandRepository.toggleBlockedNotificationPackage(app.packageName) }
-                                    )
-                                    SmallToggleChip(
-                                        label = "GUARD",
-                                        active = isGuard,
-                                        onClick = { IslandRepository.toggleTouchGuardPackage(app.packageName) }
-                                    )
-                                }
+                                SmallToggleChip(
+                                    label = if (isMuted) "MUTED" else "ALLOW",
+                                    active = isMuted,
+                                    onClick = { IslandRepository.toggleBlockedNotificationPackage(app.packageName) }
+                                )
                             }
                         }
                     }
@@ -957,12 +901,6 @@ fun MainScreen(
             NothingDotDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             ModuleToggleRow(
-                title = "Smart Touch Guard (Fullscreen Auto)",
-                subtitle = "Auto-lock & dim capsule opacity inside fullscreen games, videos & selected Guard apps",
-                checked = settings.smartTouchGuard,
-                onCheckedChange = { c -> SettingsRepository.update { it.copy(smartTouchGuard = c) } }
-            )
-            ModuleToggleRow(
                 title = "Real Audio FFT Visualizer",
                 subtitle = "Drive equalizer bars, contour wave & 13x13 matrix from live music spectrum",
                 checked = settings.enableAudioVisualizer,
@@ -1084,7 +1022,7 @@ fun MainScreen(
             )
             ModuleToggleRow(
                 title = "Hide in landscape",
-                subtitle = "Conceal centered island in landscape (turn off to keep Smart Touch Guard lock pill)",
+                subtitle = "Automatically conceal centered island in full-screen landscape videos & games",
                 checked = settings.hideInLandscape,
                 onCheckedChange = { c -> SettingsRepository.update { it.copy(hideInLandscape = c) } }
             )

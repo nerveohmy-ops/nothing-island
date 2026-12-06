@@ -85,22 +85,6 @@ object IslandRepository {
         "com.android.packageinstaller"
     )
 
-    private val knownGameOrVideoPackages = setOf(
-        "com.google.android.youtube",
-        "com.netflix.mediaclient",
-        "com.zhiliaoapp.musically",
-        "com.ss.android.ugc.trill",
-        "tv.twitch.android.app",
-        "com.miHoYo.GenshinImpact",
-        "com.supercell.brawlstars",
-        "com.supercell.clashroyale",
-        "com.tencent.ig",
-        "com.activision.callofduty.shooter",
-        "com.dts.freefireth",
-        "com.roblox.client",
-        "com.mojang.minecraftpe"
-    )
-
     private fun isTransientForegroundPackage(pkg: String): Boolean {
         if (pkg in ignoredForegroundPackages) return true
         return pkg.contains("inputmethod", ignoreCase = true) ||
@@ -189,7 +173,6 @@ object IslandRepository {
         synchronized(this) {
             if (_uiState.value.isLandscape != landscape) {
                 _uiState.value = _uiState.value.copy(isLandscape = landscape)
-                recomputeTouchGuardLocked(SettingsRepository.settings.value)
             }
         }
     }
@@ -261,7 +244,6 @@ object IslandRepository {
             val cleanNote = settings.pinnedNote?.trim()?.takeIf { it.isNotEmpty() }
             stateMachine.setPinnedNote(cleanNote)
             _uiState.value = _uiState.value.copy(pinnedNote = cleanNote)
-            recomputeTouchGuardLocked(settings)
 
             if (!settings.enabled) {
                 quickGlanceTimeoutJob?.cancel()
@@ -272,25 +254,17 @@ object IslandRepository {
         }
     }
 
-    fun onForegroundAppChanged(packageName: String?, isFullscreen: Boolean = false) {
+    fun onForegroundAppChanged(packageName: String?, @Suppress("UNUSED_PARAMETER") isFullscreen: Boolean = false) {
         val nextPkg = packageName?.takeIf { it.isNotBlank() } ?: return
         if (isTransientForegroundPackage(nextPkg)) return
         val prevPkg = _uiState.value.foregroundPackage
-        val prevFullscreen = _uiState.value.isFullscreenApp
+        if (prevPkg == nextPkg) return
         val settings = SettingsRepository.settings.value
-        val effectiveFullscreen = isFullscreen ||
-            nextPkg in settings.touchGuardPackages ||
-            (nextPkg in knownGameOrVideoPackages && _uiState.value.isLandscape)
-        if (prevPkg == nextPkg && prevFullscreen == effectiveFullscreen) return
 
         var shouldScheduleHandoffCollapse = false
 
         synchronized(this) {
-            _uiState.value = _uiState.value.copy(
-                foregroundPackage = nextPkg,
-                isFullscreenApp = effectiveFullscreen
-            )
-            recomputeTouchGuardLocked(settings)
+            _uiState.value = _uiState.value.copy(foregroundPackage = nextPkg)
 
             if (!settings.smartHandoff || !settings.enabled) return
 
@@ -324,52 +298,11 @@ object IslandRepository {
         }
     }
 
-    private fun recomputeTouchGuardLocked(settings: IslandSettings) {
-        val state = _uiState.value
-        val inGuardApp = state.foregroundPackage != null && state.foregroundPackage in settings.touchGuardPackages
-        val active = state.manualTouchGuard ||
-            (settings.smartTouchGuard && (state.isFullscreenApp || inGuardApp || (!settings.hideInLandscape && state.isLandscape)))
-        if (state.isTouchGuardActive != active) {
-            _uiState.value = state.copy(isTouchGuardActive = active)
-        }
-        if (stateMachine.quickGlance != null) {
-            stateMachine.updateQuickGlance(touchGuardLocked = active)
-        }
-    }
-
     fun toggleBlockedNotificationPackage(packageName: String) {
         SettingsRepository.update { s ->
             val next = s.blockedNotificationPackages.toMutableSet()
             if (!next.add(packageName)) next.remove(packageName)
             s.copy(blockedNotificationPackages = next)
-        }
-    }
-
-    fun toggleTouchGuardPackage(packageName: String) {
-        SettingsRepository.update { s ->
-            val next = s.touchGuardPackages.toMutableSet()
-            if (!next.add(packageName)) next.remove(packageName)
-            s.copy(touchGuardPackages = next)
-        }
-    }
-
-    fun toggleManualTouchGuard() {
-        synchronized(this) {
-            val nextManual = !_uiState.value.manualTouchGuard
-            _uiState.value = _uiState.value.copy(manualTouchGuard = nextManual)
-            recomputeTouchGuardLocked(SettingsRepository.settings.value)
-            publishLocked()
-        }
-        if (stateMachine.quickGlance != null) {
-            scheduleQuickGlanceTimeout()
-        }
-    }
-
-    fun setManualTouchGuard(enabled: Boolean) {
-        synchronized(this) {
-            _uiState.value = _uiState.value.copy(manualTouchGuard = enabled)
-            recomputeTouchGuardLocked(SettingsRepository.settings.value)
-            publishLocked()
         }
     }
 
@@ -860,7 +793,6 @@ object IslandRepository {
                 brightnessPercent = telemetry?.second ?: stateMachine.quickGlance?.brightnessPercent ?: 50,
                 canWriteBrightness = telemetry?.third ?: stateMachine.quickGlance?.canWriteBrightness ?: false,
                 pinnedNote = _uiState.value.pinnedNote,
-                touchGuardLocked = _uiState.value.isTouchGuardActive,
                 allowOverActive = true
             )
             publishLocked()
@@ -917,8 +849,7 @@ object IslandRepository {
                     mediaVolumePercent = telemetry?.first ?: 50,
                     brightnessPercent = telemetry?.second ?: 50,
                     canWriteBrightness = telemetry?.third ?: false,
-                    pinnedNote = _uiState.value.pinnedNote,
-                    touchGuardLocked = _uiState.value.isTouchGuardActive
+                    pinnedNote = _uiState.value.pinnedNote
                 )
                 publishLocked()
                 openedQuickGlance = true
@@ -1577,11 +1508,8 @@ object IslandRepository {
             stateMachine.setPinnedNote(savedNote)
             _uiState.value = _uiState.value.copy(
                 foregroundPackage = null,
-                isFullscreenApp = false,
-                manualTouchGuard = false,
                 pinnedNote = savedNote
             )
-            recomputeTouchGuardLocked(SettingsRepository.settings.value)
             publishLocked()
         }
     }

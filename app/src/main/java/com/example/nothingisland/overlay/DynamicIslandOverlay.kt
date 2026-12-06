@@ -261,7 +261,6 @@ fun DynamicIslandOverlay(
     onRequestWriteSettings: () -> Unit = {},
     onPinNote: (String?) -> Unit = {},
     onOpenNoteEditor: () -> Unit = {},
-    onToggleTouchGuard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!settings.enabled) return
@@ -273,7 +272,6 @@ fun DynamicIslandOverlay(
     val animatedActive = uiState.isScreenInteractive
     val lowPowerMode = settings.ecoMode || uiState.isPowerSaveActive
     val isExpanded = uiState.expansion == IslandExpansion.EXPANDED
-    val isTouchGuarded = uiState.isTouchGuardActive && !isExpanded
 
     val baseAccentColor = if (settings.useRedAccent) NothingRed else NothingWhite
     val mediaAccentColor = when (val c = uiState.content) {
@@ -333,13 +331,6 @@ fun DynamicIslandOverlay(
     }
     val discAngleProvider = remember { { sharedDiscAngle.floatValue } }
 
-    var guardBlockedFlash by remember { mutableStateOf(false) }
-    LaunchedEffect(guardBlockedFlash) {
-        if (guardBlockedFlash) {
-            delay(420L)
-            guardBlockedFlash = false
-        }
-    }
 
     val isBeatGlowActive = animatedActive &&
         settings.musicContourGlow &&
@@ -405,7 +396,6 @@ fun DynamicIslandOverlay(
     )
 
     val borderStroke = when {
-        guardBlockedFlash -> BorderStroke(1.3.dp, NothingRed.copy(alpha = 0.9f))
         uiState.content is IslandContent.CriticalAlert && settings.useRedAccent ->
             BorderStroke(1.dp, NothingRed.copy(alpha = 0.85f))
         uiState.content is IslandContent.PrivacyEvent && settings.useRedAccent ->
@@ -414,13 +404,11 @@ fun DynamicIslandOverlay(
         else -> BorderStroke(1.dp, HairlineBorder)
     }
 
-    val capsuleAlpha = if (isTouchGuarded) 0.56f else 1f
-
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter
     ) {
-        if (beatIntensity > 0.01f && !isTouchGuarded) {
+        if (beatIntensity > 0.01f) {
             AudioContourWaveHalo(
                 width = animatedWidth,
                 height = animatedHeight,
@@ -442,7 +430,6 @@ fun DynamicIslandOverlay(
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
                     translationX = animatedSwipeX
-                    alpha = capsuleAlpha
                 }
                 .size(width = animatedWidth, height = animatedHeight)
                 .clip(shape)
@@ -477,8 +464,8 @@ fun DynamicIslandOverlay(
                         }
                     }
                 }
-                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded, settings.swipeUpAction) {
-                    if (isTouchGuarded || settings.swipeUpAction == IslandSwipeAction.DISABLED) return@pointerInput
+                .pointerInput(currentTypeKey, uiState.expansion, settings.swipeUpAction) {
+                    if (settings.swipeUpAction == IslandSwipeAction.DISABLED) return@pointerInput
                     var totalDrag = 0f
                     detectVerticalDragGestures(
                         onDragStart = { totalDrag = 0f },
@@ -499,8 +486,8 @@ fun DynamicIslandOverlay(
                         }
                     )
                 }
-                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded, settings.swipeHorizontalAction) {
-                    if (isTouchGuarded || uiState.expansion != IslandExpansion.COMPACT || settings.swipeHorizontalAction == IslandSwipeAction.DISABLED) {
+                .pointerInput(currentTypeKey, uiState.expansion, settings.swipeHorizontalAction) {
+                    if (uiState.expansion != IslandExpansion.COMPACT || settings.swipeHorizontalAction == IslandSwipeAction.DISABLED) {
                         return@pointerInput
                     }
                     var dragX = 0f
@@ -549,22 +536,14 @@ fun DynamicIslandOverlay(
                         }
                     )
                 }
-                .pointerInput(currentTypeKey, uiState.expansion, isTouchGuarded) {
+                .pointerInput(currentTypeKey, uiState.expansion) {
                     detectTapGestures(
                         onTap = {
-                            if (isTouchGuarded) {
-                                guardBlockedFlash = true
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            } else {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleExpand()
-                            }
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleExpand()
                         },
                         onLongPress = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (isTouchGuarded) {
-                                onToggleTouchGuard()
-                            }
                             onLongPressQuickHub()
                         }
                     )
@@ -601,11 +580,7 @@ fun DynamicIslandOverlay(
                     val expansion = slot.expansion
                     when {
                         content is IslandContent.Idle -> {
-                            IdlePill(
-                                accentColor = baseAccentColor,
-                                touchGuardActive = isTouchGuarded,
-                                guardFlash = guardBlockedFlash
-                            )
+                            IdlePill(accentColor = baseAccentColor)
                         }
                         expansion == IslandExpansion.COMPACT -> {
                             CompactPill(
@@ -616,8 +591,6 @@ fun DynamicIslandOverlay(
                                 useRedAccent = settings.useRedAccent,
                                 dynamicAlbumTint = settings.dynamicAlbumTint,
                                 spectrumBands = uiState.spectrumBands,
-                                touchGuardActive = isTouchGuarded,
-                                guardFlash = guardBlockedFlash,
                                 discAngleProvider = discAngleProvider
                             )
                         }
@@ -626,7 +599,6 @@ fun DynamicIslandOverlay(
                                 content = content,
                                 batteryPercent = uiState.batteryPercent,
                                 isCharging = uiState.isCharging,
-                                isTouchGuardActive = uiState.isTouchGuardActive,
                                 cutoutGapDp = (settings.cutoutGapDp * scale).dp,
                                 animated = animatedActive,
                                 lowPower = lowPowerMode,
@@ -712,10 +684,6 @@ fun DynamicIslandOverlay(
                                 onOpenNoteEditor = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onOpenNoteEditor()
-                                },
-                                onToggleTouchGuard = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleTouchGuard()
                                 }
                             )
                         }
@@ -727,7 +695,7 @@ fun DynamicIslandOverlay(
         // Dual-Activity Split Satellite Bubble when Media plays behind another active Compact event
         val secondaryMedia = uiState.secondaryMedia
         AnimatedVisibility(
-            visible = secondaryMedia != null && uiState.expansion == IslandExpansion.COMPACT && !isTouchGuarded,
+            visible = secondaryMedia != null && uiState.expansion == IslandExpansion.COMPACT,
             enter = fadeIn(tween(150)) + scaleIn(
                 initialScale = 0.6f,
                 animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f)
@@ -775,11 +743,7 @@ fun DynamicIslandOverlay(
 }
 
 @Composable
-private fun IdlePill(
-    accentColor: Color,
-    touchGuardActive: Boolean = false,
-    guardFlash: Boolean = false
-) {
+private fun IdlePill(accentColor: Color) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -787,27 +751,17 @@ private fun IdlePill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        if (touchGuardActive) {
-            DotLockGlyph(
-                color = if (guardFlash) NothingRed else Color.White.copy(alpha = 0.82f),
-                modifier = Modifier.size(9.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(HairlineBorderActive)
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(HairlineBorderActive)
+        )
         Box(
             modifier = Modifier
                 .size(5.dp)
                 .clip(CircleShape)
-                .background(
-                    if (guardFlash) NothingRed
-                    else accentColor.copy(alpha = if (touchGuardActive) 0.65f else 0.85f)
-                )
+                .background(accentColor.copy(alpha = 0.85f))
         )
     }
 }
@@ -821,8 +775,6 @@ private fun CompactPill(
     useRedAccent: Boolean,
     dynamicAlbumTint: Boolean,
     spectrumBands: List<Float>,
-    touchGuardActive: Boolean,
-    guardFlash: Boolean,
     discAngleProvider: () -> Float
 ) {
     val accent = if (content is IslandContent.MediaPlayback && dynamicAlbumTint && content.albumAccentArgb != null) {
@@ -1271,13 +1223,6 @@ private fun CompactPill(
                     is IslandContent.QuickGlance,
                     IslandContent.Idle -> Unit
                 }
-
-                if (touchGuardActive) {
-                    DotLockGlyph(
-                        color = if (guardFlash) NothingRed else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(9.dp)
-                    )
-                }
             }
         }
     }
@@ -1288,7 +1233,6 @@ private fun ExpandedCard(
     content: IslandContent,
     batteryPercent: Int,
     isCharging: Boolean,
-    isTouchGuardActive: Boolean,
     cutoutGapDp: Dp,
     animated: Boolean,
     lowPower: Boolean,
@@ -1317,8 +1261,7 @@ private fun ExpandedCard(
     onChangeBrightness: (Int) -> Unit,
     onRequestWriteSettings: () -> Unit,
     onPinNote: (String?) -> Unit,
-    onOpenNoteEditor: () -> Unit,
-    onToggleTouchGuard: () -> Unit
+    onOpenNoteEditor: () -> Unit
 ) {
     val accent = if (content is IslandContent.MediaPlayback && dynamicAlbumTint && content.albumAccentArgb != null) {
         Color(content.albumAccentArgb)
@@ -1452,25 +1395,17 @@ private fun ExpandedCard(
                         )
                     }
                     is IslandContent.QuickGlance -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (isTouchGuardActive) {
-                                DotLockGlyph(color = NothingRed, modifier = Modifier.size(10.dp))
-                            }
-                            DotMatrixText(
-                                text = if (isCharging) "CHG ${batteryPercent}%" else "${batteryPercent}%",
-                                color = when {
-                                    isCharging -> NothingGreen
-                                    batteryPercent <= 20 -> NothingRed
-                                    else -> NothingWhite
-                                },
-                                dotSize = 1.35.dp,
-                                dotSpacing = 0.65.dp,
-                                charSpacing = 1.7.dp
-                            )
-                        }
+                        DotMatrixText(
+                            text = if (isCharging) "CHG ${batteryPercent}%" else "${batteryPercent}%",
+                            color = when {
+                                isCharging -> NothingGreen
+                                batteryPercent <= 20 -> NothingRed
+                                else -> NothingWhite
+                            },
+                            dotSize = 1.35.dp,
+                            dotSpacing = 0.65.dp,
+                            charSpacing = 1.7.dp
+                        )
                     }
                     is IslandContent.VolumeEvent -> {
                         DotMatrixText(
@@ -2215,8 +2150,7 @@ private fun ExpandedCard(
                     onChangeBrightness = onChangeBrightness,
                     onRequestWriteSettings = onRequestWriteSettings,
                     onPinNote = onPinNote,
-                    onOpenNoteEditor = onOpenNoteEditor,
-                    onToggleTouchGuard = onToggleTouchGuard
+                    onOpenNoteEditor = onOpenNoteEditor
                 )
             }
 
@@ -2523,38 +2457,6 @@ private fun NextGlyphIcon(color: Color) {
     }
 }
 
-@Composable
-private fun DotLockGlyph(
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val cols = 5
-        val rows = 6
-        val step = minOf(size.width / cols, size.height / rows)
-        val r = step * 0.34f
-        val pattern = intArrayOf(
-            0b01110,
-            0b10001,
-            0b11111,
-            0b11011,
-            0b11011,
-            0b11111
-        )
-        for (row in 0 until rows) {
-            val mask = pattern[row]
-            for (col in 0 until cols) {
-                if (((mask shr (cols - 1 - col)) and 1) == 1) {
-                    drawCircle(
-                        color = color,
-                        radius = r,
-                        center = Offset(col * step + step * 0.5f, row * step + step * 0.5f)
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ControlPillButton(
@@ -2716,8 +2618,7 @@ private fun QuickGlanceBody(
     onChangeBrightness: (Int) -> Unit,
     onRequestWriteSettings: () -> Unit,
     onPinNote: (String?) -> Unit,
-    onOpenNoteEditor: () -> Unit,
-    onToggleTouchGuard: () -> Unit
+    onOpenNoteEditor: () -> Unit
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(screenInteractive) {
@@ -2743,58 +2644,22 @@ private fun QuickGlanceBody(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Clock + Date + Touch Guard Toggle
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                DotMatrixText(
-                    text = timeText,
-                    color = NothingWhite,
-                    dotSize = 1.9.dp,
-                    dotSpacing = 0.85.dp,
-                    charSpacing = 2.1.dp
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = dateText,
-                    color = TechnicalGrayLight,
-                    fontSize = 10.sp,
-                    fontFamily = NothingMonoFontFamily
-                )
-            }
-
-            Surface(
-                modifier = Modifier
-                    .height(28.dp)
-                    .clickable(onClick = onToggleTouchGuard),
-                shape = RoundedCornerShape(14.dp),
-                color = if (state.touchGuardLocked) NothingRed.copy(alpha = 0.25f) else chipSurface,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.touchGuardLocked) NothingRed else chipBorder
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    DotLockGlyph(
-                        color = if (state.touchGuardLocked) NothingRed else TechnicalGrayLight,
-                        modifier = Modifier.size(9.dp)
-                    )
-                    DotMatrixText(
-                        text = if (state.touchGuardLocked) "GUARD ON" else "GUARD",
-                        color = NothingWhite,
-                        dotSize = 1.0.dp,
-                        dotSpacing = 0.45.dp,
-                        charSpacing = 1.1.dp
-                    )
-                }
-            }
+        // Clock + Date
+        Column(modifier = Modifier.fillMaxWidth()) {
+            DotMatrixText(
+                text = timeText,
+                color = NothingWhite,
+                dotSize = 1.9.dp,
+                dotSpacing = 0.85.dp,
+                charSpacing = 2.1.dp
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = dateText,
+                color = TechnicalGrayLight,
+                fontSize = 10.sp,
+                fontFamily = NothingMonoFontFamily
+            )
         }
 
         // Quick Actions Row: TORCH | SOUND | 5M | POMO (25/5) | STPW
