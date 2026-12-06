@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Nothing Island</string>
+    <string name="notification_listener_description">Reads active media controls, calls, timers, and alerts for Nothing Island.</string>
+    <string name="accessibility_service_description">Renders Nothing Island above the status bar, lock screen, and notification shade.</string>
+    <string name="foreground_service_channel_name">Nothing Island Overlay</string>
+    <string name="foreground_service_title">Nothing Island Active</string>
+    <string name="foreground_service_text">Dynamic Island overlay is running</string>
+</resources>
