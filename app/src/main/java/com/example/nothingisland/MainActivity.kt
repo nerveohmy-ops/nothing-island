@@ -106,8 +106,12 @@ class MainActivity : ComponentActivity() {
                     permissions = permissions,
                     focusNoteSignal = focusNoteSignal.intValue,
                     onToggleService = { enable ->
+                        SettingsRepository.update { it.copy(enabled = enable) }
                         if (enable) {
                             if (PermissionHelper.hasOverlayPermission(this)) {
+                                if (IslandRepository.uiState.value.isServiceRunning) {
+                                    PermissionHelper.stopOverlayService(this)
+                                }
                                 PermissionHelper.startOverlayServiceIfPermitted(this)
                             } else {
                                 PermissionHelper.openOverlaySettings(this)

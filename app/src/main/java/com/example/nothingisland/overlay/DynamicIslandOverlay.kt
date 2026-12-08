@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.nothingisland.model.IslandContent
@@ -126,10 +127,10 @@ object IslandDimensions {
         if (expansion == IslandExpansion.COMPACT) {
             val extraGap = (settings.cutoutGapDp - 42f).coerceAtLeast(0f)
             val baseW = when (content) {
+                is IslandContent.PrivacyEvent -> if (content.micActive) 252f else 232f
                 is IslandContent.NotificationAlert -> 230f
                 is IslandContent.DownloadProgress -> 230f
                 is IslandContent.BluetoothEvent -> 230f
-                is IslandContent.PrivacyEvent -> 230f
                 else -> 228f
             } + extraGap
             val baseH = maxOf(settings.idleHeightDp, 34f)
@@ -137,8 +138,8 @@ object IslandDimensions {
         }
 
         val expandedW = when (content) {
-            is IslandContent.QuickGlance -> (348f * scale).coerceAtMost(384f)
-            else -> (340f * scale).coerceAtMost(384f)
+            is IslandContent.QuickGlance -> (348f * scale).coerceIn(328f, 384f)
+            else -> (340f * scale).coerceIn(320f, 384f)
         }
         val expandedH = when (content) {
             is IslandContent.MediaPlayback -> 182f
@@ -245,6 +246,7 @@ fun DynamicIslandOverlay(
     onTimerPauseResume: () -> Unit,
     onTimerReset: () -> Unit,
     onOpenApp: () -> Unit,
+    modifier: Modifier = Modifier,
     onFocusSecondaryMedia: () -> Unit = {},
     onToggleTorch: () -> Unit = {},
     onCycleSound: () -> Unit = {},
@@ -260,8 +262,7 @@ fun DynamicIslandOverlay(
     onChangeBrightness: (Int) -> Unit = {},
     onRequestWriteSettings: () -> Unit = {},
     onPinNote: (String?) -> Unit = {},
-    onOpenNoteEditor: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onOpenNoteEditor: () -> Unit = {}
 ) {
     if (!settings.enabled) return
     val isIdleHidden = uiState.content is IslandContent.Idle && !settings.showWhenIdle
@@ -703,10 +704,12 @@ fun DynamicIslandOverlay(
             exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.6f, animationSpec = tween(90)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(
-                    x = (animatedWidth / 2f) + 23.dp,
-                    y = ((animatedHeight - 34.dp) / 2f).coerceAtLeast(0.dp)
-                )
+                .offset {
+                    IntOffset(
+                        x = ((animatedWidth / 2f) + 23.dp).roundToPx(),
+                        y = ((animatedHeight - 34.dp) / 2f).coerceAtLeast(0.dp).roundToPx()
+                    )
+                }
         ) {
             if (secondaryMedia != null) {
                 val satAccent = if (settings.dynamicAlbumTint && secondaryMedia.albumAccentArgb != null) {
@@ -845,9 +848,10 @@ private fun CompactPill(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (content.appIcon != null) {
+                        val compactNotifIcon = content.appIcon?.takeIf { !it.isRecycled }
+                        if (compactNotifIcon != null) {
                             Image(
-                                bitmap = content.appIcon.asImageBitmap(),
+                                bitmap = compactNotifIcon.asImageBitmap(),
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(20.dp)
@@ -881,9 +885,10 @@ private fun CompactPill(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (content.appIcon != null) {
+                        val compactDlIcon = content.appIcon?.takeIf { !it.isRecycled }
+                        if (compactDlIcon != null) {
                             Image(
-                                bitmap = content.appIcon.asImageBitmap(),
+                                bitmap = compactDlIcon.asImageBitmap(),
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(18.dp)
@@ -1578,9 +1583,10 @@ private fun ExpandedCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (content.appIcon != null) {
+                    val expandedNotifIcon = content.appIcon?.takeIf { !it.isRecycled }
+                    if (expandedNotifIcon != null) {
                         Image(
-                            bitmap = content.appIcon.asImageBitmap(),
+                            bitmap = expandedNotifIcon.asImageBitmap(),
                             contentDescription = null,
                             modifier = Modifier
                                 .size(32.dp)
@@ -1719,9 +1725,10 @@ private fun ExpandedCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (content.appIcon != null) {
+                    val expandedDlIcon = content.appIcon?.takeIf { !it.isRecycled }
+                    if (expandedDlIcon != null) {
                         Image(
-                            bitmap = content.appIcon.asImageBitmap(),
+                            bitmap = expandedDlIcon.asImageBitmap(),
                             contentDescription = null,
                             modifier = Modifier
                                 .size(30.dp)
@@ -2574,10 +2581,11 @@ private fun SpinningMediaDisc(
             color = if (albumArt != null) accentColor.copy(alpha = 0.65f) else HairlineBorderActive
         )
     ) {
+        val safeArt = albumArt?.takeIf { !it.isRecycled }
         Box(contentAlignment = Alignment.Center) {
-            if (albumArt != null) {
+            if (safeArt != null) {
                 Image(
-                    bitmap = albumArt.asImageBitmap(),
+                    bitmap = safeArt.asImageBitmap(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -2915,11 +2923,11 @@ private fun AudioContourWaveHalo(
     accentColor: Color,
     intensity: Float,
     phaseProvider: () -> Float,
-    bassLevel: Float? = null,
     swipeOffsetX: Float,
     isExpanded: Boolean,
-    lowPower: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bassLevel: Float? = null,
+    lowPower: Boolean = false
 ) {
     val sampleCount = 48
     val ptsX = remember { FloatArray(sampleCount) }

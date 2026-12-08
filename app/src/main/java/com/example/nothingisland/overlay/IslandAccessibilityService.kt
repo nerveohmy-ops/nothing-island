@@ -104,10 +104,6 @@ class IslandAccessibilityService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val cls = event.className?.toString().orEmpty()
-        val isLauncherPkg = pkg.contains("launcher", ignoreCase = true) ||
-            pkg.contains("trebuchet", ignoreCase = true) ||
-            pkg.contains("quickstep", ignoreCase = true)
-        if (!event.isFullScreen && !isLauncherPkg) return
         if (cls.contains("Dialog", ignoreCase = true) ||
             cls.contains("Popup", ignoreCase = true) ||
             cls.contains("Toast", ignoreCase = true) ||
@@ -116,7 +112,7 @@ class IslandAccessibilityService : AccessibilityService() {
         ) {
             return
         }
-        IslandRepository.onForegroundAppChanged(pkg, isFullscreen = event.isFullScreen && !isLauncherPkg)
+        IslandRepository.onForegroundAppChanged(pkg)
     }
 
     override fun onInterrupt() = Unit

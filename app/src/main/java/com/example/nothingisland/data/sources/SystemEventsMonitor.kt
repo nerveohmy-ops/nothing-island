@@ -133,11 +133,14 @@ object SystemEventsMonitor {
                     val stickyIntent = runCatching {
                         context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                     }.getOrNull()
+                    val stickyPlugged = stickyIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
                     val telemetry = readBatteryTelemetry(context, stickyIntent, isCharging = true)
+                    val isFast = stickyPlugged == BatteryManager.BATTERY_PLUGGED_AC ||
+                        (telemetry.watts != null && telemetry.watts >= 15f)
                     IslandRepository.postChargingEvent(
                         percent = pct,
                         isCharging = true,
-                        isFastCharging = true,
+                        isFastCharging = isFast,
                         watts = telemetry.watts,
                         currentMa = telemetry.currentMa,
                         temperatureC = telemetry.temperatureC,
@@ -288,8 +291,7 @@ object SystemEventsMonitor {
                     lastVolumeEventMs = now
 
                     val pct = (((currentVol - minVol) * 100f) / span).roundToInt().coerceIn(0, 100)
-                    val muted = currentVol == minVol ||
-                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.isStreamMute(stream))
+                    val muted = currentVol == minVol || am.isStreamMute(stream)
                     val label = when (stream) {
                         AudioManager.STREAM_RING -> "RING"
                         AudioManager.STREAM_ALARM -> "ALARM"
@@ -481,8 +483,8 @@ object SystemEventsMonitor {
 
         val absRaw = abs(rawCurrent)
         val currentMa = when {
-            absRaw >= 15_000 -> (absRaw / 1000f).roundToInt()
-            absRaw in 200..14_999 && isCharging -> absRaw
+            absRaw >= 25_000 -> (absRaw / 1000f).roundToInt()
+            absRaw in 100..15_000 && isCharging -> absRaw
             absRaw > 0 -> (absRaw / 1000f).roundToInt()
             else -> null
         }?.takeIf { it > 0 }

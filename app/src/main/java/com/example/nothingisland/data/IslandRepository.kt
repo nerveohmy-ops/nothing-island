@@ -62,6 +62,7 @@ object IslandRepository {
     private var notificationCollapseJob: Job? = null
     private var downloadDoneJob: Job? = null
     private var networkSpeedJob: Job? = null
+    private var networkSpeedTargetKey: String? = null
     private var sandboxMediaJob: Job? = null
     private var sandboxTimerJob: Job? = null
     private var sandboxDownloadJob: Job? = null
@@ -254,7 +255,7 @@ object IslandRepository {
         }
     }
 
-    fun onForegroundAppChanged(packageName: String?, @Suppress("UNUSED_PARAMETER") isFullscreen: Boolean = false) {
+    fun onForegroundAppChanged(packageName: String?) {
         val nextPkg = packageName?.takeIf { it.isNotBlank() } ?: return
         if (isTransientForegroundPackage(nextPkg)) return
         val prevPkg = _uiState.value.foregroundPackage
@@ -580,6 +581,7 @@ object IslandRepository {
         }
         if (download.isCompleted) {
             networkSpeedJob?.cancel()
+            networkSpeedTargetKey = null
             scheduleDownloadDoneDismiss(download.key)
         } else if (!download.isSandbox && SettingsRepository.settings.value.enableNetworkSpeed) {
             ensureNetworkSpeedSampler(download.key)
@@ -587,7 +589,9 @@ object IslandRepository {
     }
 
     private fun ensureNetworkSpeedSampler(targetKey: String) {
-        if (networkSpeedJob?.isActive == true) return
+        if (networkSpeedJob?.isActive == true && networkSpeedTargetKey == targetKey) return
+        networkSpeedJob?.cancel()
+        networkSpeedTargetKey = targetKey
         networkSpeedJob = scope.launch {
             var prevRx = runCatching { TrafficStats.getTotalRxBytes() }.getOrDefault(TrafficStats.UNSUPPORTED.toLong())
             var prevMs = System.currentTimeMillis()
@@ -680,6 +684,14 @@ object IslandRepository {
         synchronized(this) {
             if (timer != null && !SettingsRepository.settings.value.enableTimers) {
                 stateMachine.setActiveTimer(null)
+            } else if (timer != null && !timer.isStopwatch) {
+                val existing = stateMachine.activeTimer?.takeIf { it.key == timer.key && !it.isStopwatch }
+                val latchedTotal = if (existing != null) {
+                    maxOf(existing.totalMs, timer.totalMs, timer.remainingMs)
+                } else {
+                    maxOf(timer.totalMs, timer.remainingMs)
+                }
+                stateMachine.setActiveTimer(timer.copy(totalMs = latchedTotal))
             } else {
                 stateMachine.setActiveTimer(timer)
             }
@@ -947,11 +959,7 @@ object IslandRepository {
     fun cycleSoundMode(context: Context) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val canSilent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            nm?.isNotificationPolicyAccessGranted == true
-        } else {
-            true
-        }
+        val canSilent = nm?.isNotificationPolicyAccessGranted == true
         val nextRinger = when (am.ringerMode) {
             AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
             AudioManager.RINGER_MODE_VIBRATE ->
@@ -1494,6 +1502,7 @@ object IslandRepository {
         sandboxDownloadJob?.cancel()
         downloadDoneJob?.cancel()
         networkSpeedJob?.cancel()
+        networkSpeedTargetKey = null
         transientJob?.cancel()
         notificationCollapseJob?.cancel()
         quickGlanceTimeoutJob?.cancel()

@@ -347,4 +347,40 @@ class IslandRepositoryTest {
             IslandRepository.notificationDelegate = prevDelegate
         }
     }
+
+    @Test
+    fun clockTimer_latchesTotalMsAcrossCountdownTicks_andHandoffTriggersOnNormalAppSwitch() {
+        IslandRepository.updateTimer(
+            IslandContent.TimerEvent(
+                key = "clock-1",
+                label = "Timer",
+                totalMs = 120_000L,
+                remainingMs = 120_000L,
+                isRunning = true,
+                packageName = "com.google.android.deskclock",
+                isSandbox = false
+            )
+        )
+        // Simulated second notification update where clock notification only passes current remainingMs
+        IslandRepository.updateTimer(
+            IslandContent.TimerEvent(
+                key = "clock-1",
+                label = "Timer",
+                totalMs = 45_000L,
+                remainingMs = 45_000L,
+                isRunning = true,
+                packageName = "com.google.android.deskclock",
+                isSandbox = false
+            )
+        )
+        val updatedTimer = IslandRepository.uiState.value.content as IslandContent.TimerEvent
+        assertEquals(120_000L, updatedTimer.totalMs)
+        assertEquals(45_000L, updatedTimer.remainingMs)
+
+        // Switching from Clock to a normal app (not just Launcher) triggers Smart App Handoff
+        IslandRepository.onForegroundAppChanged("com.google.android.deskclock")
+        assertEquals(IslandExpansion.COMPACT, IslandRepository.uiState.value.expansion)
+        IslandRepository.onForegroundAppChanged("org.telegram.messenger")
+        assertEquals(IslandExpansion.EXPANDED, IslandRepository.uiState.value.expansion)
+    }
 }

@@ -122,9 +122,10 @@ class OverlayHostController(
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
-            setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    IslandRepository.collapseOnly()
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_OUTSIDE -> IslandRepository.collapseOnly()
+                    MotionEvent.ACTION_UP -> v.performClick()
                 }
                 false
             }
@@ -330,6 +331,7 @@ class OverlayHostController(
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     fun detach() {
         shrinkJob?.cancel()
         shrinkJob = null

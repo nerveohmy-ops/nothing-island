@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 
 object BitmapUtils {
     fun drawableToBitmap(drawable: Drawable?, maxSizePx: Int = 96): Bitmap? {
@@ -20,7 +23,7 @@ object BitmapUtils {
         val targetW = width.coerceAtMost(maxSizePx)
         val targetH = height.coerceAtMost(maxSizePx)
         return runCatching {
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(targetW, targetH)
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
@@ -35,7 +38,7 @@ object BitmapUtils {
         val ratio = maxSizePx.toFloat() / maxDim.toFloat()
         val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return runCatching { Bitmap.createScaledBitmap(bitmap, w, h, true) }.getOrDefault(bitmap)
+        return runCatching { bitmap.scale(w, h, true) }.getOrDefault(bitmap)
     }
 
     /**
@@ -57,7 +60,7 @@ object BitmapUtils {
             while (y < bitmap.height) {
                 var x = stepX / 2
                 while (x < bitmap.width) {
-                    val px = bitmap.getPixel(x, y)
+                    val px = bitmap[x, y]
                     if (Color.alpha(px) >= 180) {
                         Color.colorToHSV(px, hsv)
                         val sat = hsv[1]

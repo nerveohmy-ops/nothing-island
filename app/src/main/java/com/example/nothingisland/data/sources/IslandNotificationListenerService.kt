@@ -243,8 +243,13 @@ class IslandNotificationListenerService :
         }
 
         // 4. Ongoing Navigation (Google Maps / Yandex Maps / Yandex Navigator / Waze)
+        val isNavCategory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            notification.category == Notification.CATEGORY_NAVIGATION
+        } else {
+            notification.category == "navigation"
+        }
         val isNavigation = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 &&
-            (notification.category == Notification.CATEGORY_NAVIGATION || pkg in navigationPackages)
+            (isNavCategory || pkg in navigationPackages)
         if (isNavigation) {
             val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()

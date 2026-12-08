@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.pow
@@ -73,7 +74,7 @@ object AudioVisualizerMonitor {
                 IslandRepository.uiState
             ) { settings, uiState ->
                 shouldEnableVisualizer(settings, uiState.content, uiState.isScreenInteractive)
-            }.collectLatest { shouldRun ->
+            }.distinctUntilChanged().collectLatest { shouldRun ->
                 if (shouldRun) {
                     startVisualizerIfNeeded()
                 } else {

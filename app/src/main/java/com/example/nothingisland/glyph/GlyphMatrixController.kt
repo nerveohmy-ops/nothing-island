@@ -1,5 +1,6 @@
 package com.example.nothingisland.glyph
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
@@ -21,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -35,7 +37,9 @@ object GlyphMatrixController {
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     private var activeConsumers = 0
+    @SuppressLint("StaticFieldLeak")
     private var appContext: Context? = null
+    @SuppressLint("StaticFieldLeak")
     private var manager: GlyphMatrixManager? = null
     private var serviceConnected = false
     private var isRegistered = false
@@ -153,12 +157,26 @@ object GlyphMatrixController {
                 IslandRepository.uiState,
                 hardwareTestPulseUntilMs
             ) { settings, uiState, testUntil ->
+                val activeTest = testUntil > 0L && System.currentTimeMillis() < testUntil
                 GlyphLoopInput(
                     settings = settings,
-                    content = uiState.content,
+                    contentKey = contentVisualKey(uiState.content),
                     lowPower = uiState.isPowerSaveActive || settings.ecoMode,
-                    spectrumBands = uiState.spectrumBands,
-                    testPulseUntilMs = testUntil
+                    isRenderable = activeTest || isRenderableContent(uiState.content),
+                    testPulseUntilMs = if (activeTest) testUntil else 0L
+                )
+            }.distinctUntilChangedBy { input ->
+                listOf(
+                    input.settings.enabled,
+                    input.settings.enableGlyphMatrix,
+                    input.settings.glyphMatrixBrightness,
+                    input.settings.glyphNightModeEnabled,
+                    input.settings.glyphNightStartHour,
+                    input.settings.glyphNightEndHour,
+                    input.lowPower,
+                    input.contentKey,
+                    input.isRenderable,
+                    input.testPulseUntilMs > 0L
                 )
             }.collectLatest { input ->
                 renderJob?.cancel()
@@ -175,22 +193,13 @@ object GlyphMatrixController {
                 }
 
                 val isTestActive = System.currentTimeMillis() < input.testPulseUntilMs
-                if (isInNightQuietHours(settings) && !isTestActive && input.content !is IslandContent.ActiveCall) {
+                val currentContent = IslandRepository.uiState.value.content
+                if (isInNightQuietHours(settings) && !isTestActive && currentContent !is IslandContent.ActiveCall) {
                     closeMatrixSafely()
                     return@collectLatest
                 }
 
-                val isRenderable = isTestActive ||
-                    (input.content is IslandContent.MediaPlayback && input.content.isPlaying) ||
-                    input.content is IslandContent.ActiveCall ||
-                    input.content is IslandContent.CriticalAlert ||
-                    input.content is IslandContent.PrivacyEvent ||
-                    input.content is IslandContent.ChargingEvent ||
-                    input.content is IslandContent.TimerEvent ||
-                    input.content is IslandContent.DownloadProgress ||
-                    input.content is IslandContent.NotificationAlert
-
-                if (!isRenderable) {
+                if (!input.isRenderable) {
                     closeMatrixSafely()
                     return@collectLatest
                 }
@@ -271,11 +280,34 @@ object GlyphMatrixController {
         }
     }
 
+    private fun isRenderableContent(content: IslandContent): Boolean {
+        return (content is IslandContent.MediaPlayback && content.isPlaying) ||
+            content is IslandContent.ActiveCall ||
+            content is IslandContent.CriticalAlert ||
+            content is IslandContent.PrivacyEvent ||
+            content is IslandContent.ChargingEvent ||
+            content is IslandContent.TimerEvent ||
+            content is IslandContent.DownloadProgress ||
+            content is IslandContent.NotificationAlert
+    }
+
+    private fun contentVisualKey(content: IslandContent): String = when (content) {
+        is IslandContent.MediaPlayback -> "media:${content.packageName}:${content.isPlaying}"
+        is IslandContent.ActiveCall -> "call:${content.key}"
+        is IslandContent.CriticalAlert -> "critical:${content.key}"
+        is IslandContent.PrivacyEvent -> "privacy:${content.micActive}:${content.cameraActive}"
+        is IslandContent.ChargingEvent -> "charge:${content.isCharging}"
+        is IslandContent.TimerEvent -> "timer:${content.key}:${content.isRunning}:${content.isStopwatch}"
+        is IslandContent.DownloadProgress -> "dl:${content.key}:${content.isCompleted}:${content.isIndeterminate}"
+        is IslandContent.NotificationAlert -> "notif:${content.key}:${content.otpCode != null}"
+        else -> content.javaClass.simpleName
+    }
+
     private data class GlyphLoopInput(
         val settings: IslandSettings,
-        val content: IslandContent,
+        val contentKey: String,
         val lowPower: Boolean,
-        val spectrumBands: List<Float>,
+        val isRenderable: Boolean,
         val testPulseUntilMs: Long
     )
 }
